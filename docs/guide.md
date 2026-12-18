@@ -37,6 +37,8 @@ arnstack status
 
 Status needs an existing run. Ask `$orchestrator Resume the current goal.` in that project's agent session to continue work. Two repositories can each have a goal named `main`. Separate clones and worktrees have their own records. See [privacy and storage](#privacy-and-storage).
 
+**Existing project skills and rules stay intact.** Arnstack leaves `AGENTS.md`, `CLAUDE.md`, `.claude/rules/`, `.cursorrules` and existing repo skills untouched. Both `setup` and `install` skip colliding skills from another source by default (`--on-conflict skip`). Pass `--on-conflict rename` (or `--prefix arnstack-`) to install Arnstack's copy alongside an existing skill as `arnstack-<skill>`, or `--on-conflict overwrite` (`--force`) to replace it. Managed briefs surface discovered `projectRules` and `projectSkills` so sub-agents follow repository conventions and local checklists alongside Arnstack checks.
+
 ### Choose your scope
 
 | What you want | What to run after installing the CLI |
@@ -404,6 +406,9 @@ Each name links to the instructions the agent reads. These are **chat skills**. 
 | `arnstack install --project` | Install at the nearest initialized directory or Git root, including from a nested folder. |
 | `--skill` or `-s` | Select one or more names, such as `--skill plan build verify`. |
 | `--agent` or `-a` | Select provider targets from `codex`, `claude-code` and `antigravity-cli`. This flag selects installation paths, not a role. |
+| `--on-conflict` | Choose `skip` (default, keep existing non-Arnstack skills), `rename` (install colliding skills as `arnstack-<skill>`) or `overwrite`. |
+| `--prefix <str>` | Install selected skills with a name prefix such as `--prefix arnstack-`. |
+| `--dry-run` | Preview target root, skills, project guidance and collisions without writing files. |
 | `--yes` or `-y` | Confirm installation without a prompt. Required for unattended project installs. |
 | `arnstack init [directory] --dry-run` | Preview the root and settings without creating files. |
 | `arnstack init [directory]` | Create the directory if needed and save private settings. Run again to change individual preferences. |
@@ -613,7 +618,7 @@ Project settings, facts and task records live under `~/.arnstack/projects/<id>/`
 | `arnstack init --learning off` | Suspend fact recall and scanning. Existing records remain on disk. |
 | `arnstack init --learning private` | Resume private scanning and refresh facts. |
 
-The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md` and `t3.json` at the root. It records file hashes and the names of known npm scripts such as `test` and `build`. It skips symlinks and files over 1 MiB. A script name tells you the command exists. Run it separately to prove it passes.
+The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `t3.json`, `.cursorrules`, `.codex/instructions.md`, `.gemini/GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/`, `.cursor/rules/` and non-Arnstack local `SKILL.md` files under `.agents/skills/`, `.claude/skills/`, `.codex/skills/` and `.gemini/skills/`. It records file hashes, rule/skill paths and the names of known npm scripts such as `test` and `build`. It skips symlinks and files over 1 MiB. A script name tells you the command exists. Run it separately to prove it passes.
 
 Private mode refreshes facts during initialization, explicit scans and managed delivery. There is no background watcher. Global preference promotion and team sharing are roadmap items.
 

@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpat
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { context, projectCommand, read, revision, update } from './project.mjs'
+import { context, projectCommand, projectGuidance, read, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, pending, record, recover } from './dispatch.mjs'
 
 const presets = { economy: 1, balanced: 2, thorough: 4 }
@@ -324,7 +324,10 @@ export function orchestrate([command, ...argv]) {
       .map(({ id, requirement, condition }) => ({ id, requirement, condition }))
     const dependencies = current.items.filter(i => i.id !== 'plan-review' && item.after.includes(i.id) && !(i.gate && i.phase))
       .map(i => [i.id, i.condition, i.evidence])
+    const guidance = projectGuidance(root)
     return JSON.stringify({ design: current.design, item: brief, dependencies,
+      ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
+      ...(guidance.projectSkills.length && { projectSkills: guidance.projectSkills }),
       ...(item.gate && phase && { scope: current.items.filter(i => i.phase === phase.id && !i.gate)
         .map(({ id, requirement, condition }) => ({ id, requirement, condition })) }),
       ...(item.id === 'plan-review' && { scope: current.items.filter(i => !isGate(i))

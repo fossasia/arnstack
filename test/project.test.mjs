@@ -104,3 +104,26 @@ test('resume without overwriting newer reports and flag changed revisions', t =>
   assert.equal(run(app, 'checkpoint show demo').revisionChanged, true)
   assert.equal(git('status', '--porcelain').length, 0)
 })
+
+test('discover records repo rules and non-arnstack local skills without storing file contents', t => {
+  const { root, run } = fixture(t)
+  const app = join(root, 'polyglot')
+  mkdirSync(join(app, '.claude/rules'), { recursive: true })
+  mkdirSync(join(app, '.gemini'), { recursive: true })
+  mkdirSync(join(app, '.agents/skills/deploy'), { recursive: true })
+  writeFileSync(join(app, 'CLAUDE.md'), 'SECRET_RULE_TOKEN=ignore-me\nUse uv.\n')
+  writeFileSync(join(app, '.claude/rules/security.md'), 'Validate auth.\n')
+  writeFileSync(join(app, '.gemini/GEMINI.md'), 'Follow repo style.\n')
+  writeFileSync(join(app, '.agents/skills/deploy/SKILL.md'), '---\nname: deploy\ndescription: deploy app\n---\n')
+
+  const init = run(root, 'init polyglot')
+  assert.ok(init.sources.includes('CLAUDE.md'))
+  assert.ok(init.sources.includes('.claude/rules/security.md'))
+  assert.ok(init.sources.includes('.gemini/GEMINI.md'))
+  assert.ok(init.sources.includes('.agents/skills/deploy/SKILL.md'))
+
+  const shown = run(app, 'memory show')
+  assert.equal(shown.facts['.agents/skills/deploy/SKILL.md'].kind, 'skill')
+  assert.equal(shown.facts['.agents/skills/deploy/SKILL.md'].skill, 'deploy')
+  assert.ok(!JSON.stringify(shown).includes('SECRET_RULE_TOKEN'))
+})

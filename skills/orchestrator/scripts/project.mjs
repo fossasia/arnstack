@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -74,14 +74,46 @@ export function revision(root) {
   } catch { return null }
 }
 
+const manifestFiles = ['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod']
+const ruleFiles = [
+  'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 't3.json', '.cursorrules',
+  '.codex/instructions.md', '.gemini/GEMINI.md', '.github/copilot-instructions.md',
+]
+const ruleDirs = [
+  { dir: '.claude/rules', ext: /\.(md|mdc)$/ },
+  { dir: '.cursor/rules', ext: /\.(md|mdc)$/ },
+]
+const skillDirs = ['.agents/skills', '.claude/skills', '.codex/skills', '.gemini/skills']
+const arnstackSourcePattern = /(^|[\\/])(fossasia\/arnstack|ArnavBallinCode\/arnstack)([\\/]|$)|(^|[\\/])arnstack([\\/]skills)?$/i
+
+function readRegularFile(path) {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (!stat?.isFile() || stat.size > 1024 * 1024) return null
+  return readFileSync(path)
+}
+
+function arnstackLockedSkills(root) {
+  const bytes = readRegularFile(join(root, 'skills-lock.json'))
+  if (!bytes) return new Set()
+  try {
+    const lock = JSON.parse(bytes)
+    if (!lock?.skills || typeof lock.skills !== 'object') return new Set()
+    return new Set(
+      Object.entries(lock.skills)
+        .filter(([, entry]) => typeof entry?.source === 'string' && arnstackSourcePattern.test(entry.source))
+        .map(([name]) => name)
+    )
+  } catch {
+    return new Set()
+  }
+}
+
 // Persist only known facts. Never execute, interpolate or store script bodies.
 function discover(root) {
   const facts = {}
-  for (const file of ['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'AGENTS.md', 't3.json']) {
-    const path = join(root, file)
-    const stat = lstatSync(path, { throwIfNoEntry: false })
-    if (!stat?.isFile() || stat.size > 1024 * 1024) continue
-    const bytes = readFileSync(path)
+  for (const file of [...manifestFiles, ...ruleFiles]) {
+    const bytes = readRegularFile(join(root, file))
+    if (!bytes) continue
     const fact = { sha256: hash(bytes) }
     if (file === 'package.json') {
       let scripts
@@ -90,7 +122,57 @@ function discover(root) {
     }
     facts[file] = fact
   }
+
+  let ruleCount = 0
+  for (const { dir, ext } of ruleDirs) {
+    const fullDir = join(root, dir)
+    if (!existsSync(fullDir)) continue
+    let entries = []
+    try { entries = readdirSync(fullDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)) } catch { continue }
+    for (const entry of entries) {
+      if (ruleCount >= 32) break
+      if (!entry.isFile() || !ext.test(entry.name)) continue
+      const rel = `${dir}/${entry.name}`
+      const bytes = readRegularFile(join(root, rel))
+      if (!bytes) continue
+      facts[rel] = { sha256: hash(bytes), kind: 'rule' }
+      ruleCount++
+    }
+  }
+
+  const arnstackSkills = arnstackLockedSkills(root)
+  let skillCount = 0
+  for (const dir of skillDirs) {
+    const fullDir = join(root, dir)
+    if (!existsSync(fullDir)) continue
+    let entries = []
+    try { entries = readdirSync(fullDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)) } catch { continue }
+    for (const entry of entries) {
+      if (skillCount >= 64) break
+      if (entry.name.startsWith('.') || !entry.isDirectory() || arnstackSkills.has(entry.name)) continue
+      const rel = `${dir}/${entry.name}/SKILL.md`
+      const bytes = readRegularFile(join(root, rel))
+      if (!bytes) continue
+      facts[rel] = { sha256: hash(bytes), kind: 'skill', skill: entry.name }
+      skillCount++
+    }
+  }
+
   return facts
+}
+
+export function projectGuidance(root) {
+  const facts = discover(root)
+  const projectRules = Object.keys(facts)
+    .filter(path => ruleFiles.includes(path) || facts[path].kind === 'rule')
+    .sort()
+  const seenSkills = new Map()
+  for (const [path, fact] of Object.entries(facts)) {
+    if (fact.kind === 'skill' && !seenSkills.has(fact.skill)) {
+      seenSkills.set(fact.skill, { name: fact.skill, path })
+    }
+  }
+  return { projectRules, projectSkills: [...seenSkills.values()].sort((a, b) => a.name.localeCompare(b.name)) }
 }
 
 function refresh(root, current) {

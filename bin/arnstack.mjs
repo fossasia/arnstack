@@ -1,16 +1,18 @@
 #!/usr/bin/env node
+import { defaultAgents, executeSkillInstall, listBundledSkills, planSkillInstall } from './install.mjs'
+import { getSupportedAgents } from 'skills'
 import { orchestrate } from '../skills/orchestrator/scripts/orchestrate.mjs'
-import { projectCommand, projectRoot } from '../skills/orchestrator/scripts/project.mjs'
-import { spawnSync } from 'node:child_process'
+import { projectCommand, projectGuidance, projectRoot } from '../skills/orchestrator/scripts/project.mjs'
+import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
-const defaultAgents = ['codex', 'claude-code', 'antigravity-cli']
 const args = process.argv.slice(2)
 if (args[0] === 'install') args.shift()
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`arnstack setup [directory] [--agent name] [--dry-run | --yes]
+  console.log(`arnstack setup [directory] [--agent name] [--prefix str]
+               [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]
 arnstack run [file]  (defaults to BRD.md)
              [--goal name] [--parallel N] [--budget tokens] [--host program]
 arnstack status | resume [--goal name] [--compact | --json]
@@ -19,11 +21,15 @@ arnstack flow reserve <id> [--provider name] [--model name] [--workspace label]
 arnstack flow start <id> <handle> | attach <id> <attempt> <handle>
 arnstack flow ask|answer <id> <key> "<question or answer>"
 arnstack flow delegate|lost|failed|retry|cancel|reset <id> <attempt> "<evidence>"
-arnstack [install] [--global | --project] [--list] [--skill <name>...] [--agent <name>...]
+arnstack [install] [--global | --project] [--list] [--dry-run]
+                   [--skill <name>...] [--agent <name>...] [--prefix str]
+                   [--on-conflict skip|rename|overwrite] [--force] [--yes]
 Defaults to global installation for Codex, Claude Code and Antigravity.
 --project installs at the nearest initialized project or Git root.
+--on-conflict defaults to skip so existing project or user skills are kept untouched.
 arnstack init [directory] [--dry-run] [--mode direct|team-lead|orchestrator]
               [--effort economy|balanced|thorough] [--learning private|review|off]
+              [--tracking ask|github|off]
 arnstack memory show|scan [--approve <fingerprint>]|forget
 arnstack checkpoint save|show <goal-id>`)
   process.exit(0)
@@ -47,58 +53,152 @@ try {
   process.exitCode = 1
 }
 
+const knownAgents = new Set(getSupportedAgents().map(a => a.id))
+
+function expandMultiFlags(argv, flags, filter) {
+  const out = []
+  let active = null
+  let count = 0
+  const flushEmpty = () => { if (active && count === 0) out.push(active) }
+  for (const arg of argv) {
+    if (arg === '--') {
+      flushEmpty()
+      active = null
+      out.push(arg)
+      continue
+    }
+    if (flags.includes(arg)) {
+      flushEmpty()
+      active = arg
+      count = 0
+      continue
+    }
+    if (active && !arg.startsWith('-') && (count === 0 || !filter || filter(active, arg))) {
+      out.push(active, arg)
+      count++
+      continue
+    }
+    flushEmpty()
+    active = null
+    out.push(arg)
+  }
+  flushEmpty()
+  return out
+}
+
+function conflictMode(values) {
+  if (values.force && values['on-conflict'] && values['on-conflict'] !== 'overwrite') {
+    throw Error('Choose either --force or --on-conflict.')
+  }
+  return values.force ? 'overwrite' : (values['on-conflict'] ?? 'skip')
+}
+
+function formatCollisions(collisions) {
+  if (!collisions.length) return []
+  const skipped = collisions.filter(c => c.action === 'skip').map(c => c.targetName)
+  const renamed = collisions.filter(c => c.action === 'rename').map(c => `${c.name} -> ${c.targetName}`)
+  const overwritten = collisions.filter(c => c.action === 'overwrite').map(c => c.targetName)
+  const lines = []
+  if (skipped.length) {
+    lines.push(`Kept existing skills untouched (skipped Arnstack copy): ${skipped.join(', ')}.`)
+    lines.push('Use --on-conflict rename (installs arnstack-<skill> alongside), --prefix arnstack-, or --on-conflict overwrite to replace.')
+  }
+  if (renamed.length) lines.push(`Installed alongside existing skills: ${renamed.join(', ')}.`)
+  if (overwritten.length) lines.push(`Replaced existing skills: ${overwritten.join(', ')}.`)
+  return lines
+}
+
 async function setup(args) {
+  const normalized = expandMultiFlags(args, ['--agent', '-a'], (_, value) => knownAgents.has(value))
   const { values, positionals } = parseArgs({
-    args, allowPositionals: true, options: {
+    args: normalized, allowPositionals: true, options: {
       agent: { type: 'string', short: 'a', multiple: true },
       yes: { type: 'boolean', short: 'y' }, 'dry-run': { type: 'boolean' },
       mode: { type: 'string' }, learning: { type: 'string' }, effort: { type: 'string' },
+      tracking: { type: 'string' }, prefix: { type: 'string' },
+      'on-conflict': { type: 'string' }, force: { type: 'boolean' },
     },
   })
   const init = ['init']
-  for (const key of ['mode', 'learning', 'effort']) {
+  for (const key of ['mode', 'learning', 'effort', 'tracking']) {
     if (key in values) init.push('--' + key, values[key])
   }
   const agents = values.agent ?? defaultAgents
   if (agents.some(a => !/^[a-z0-9][a-z0-9-]*$/.test(a))) throw Error('Expected an agent name.')
+  const onConflict = conflictMode(values)
   const preview = projectCommand([...init, '--dry-run', '--', ...positionals])
+  const source = fileURLToPath(new URL('../skills/', import.meta.url))
+  const plan = await planSkillInstall({
+    source, cwd: preview.root, scope: 'project', agents, onConflict, prefix: values.prefix,
+  })
+  const guidance = existsSync(preview.root) ? projectGuidance(preview.root) : { projectRules: [], projectSkills: [] }
   if (values['dry-run']) {
-    console.log(JSON.stringify({ ...preview, scope: 'project', agents, skills: 'all' }, null, 2))
+    console.log(JSON.stringify({
+      ...preview, scope: 'project', agents, skills: 'all',
+      onConflict, ...(values.prefix && { prefix: values.prefix }),
+      ...guidance, collisions: plan.collisions,
+    }, null, 2))
     return
   }
-  if (!values.yes) await confirmProject(preview.root, 'Initialize and install all skills')
+  if (!values.yes) await confirmProject(preview.root, 'Initialize and install skills', plan.collisions, onConflict)
   const { root } = projectCommand([...init, '--', preview.root])
-  await install(['--project', '--yes', '--agent', ...agents], root)
+  await install([
+    '--project', '--yes',
+    '--on-conflict', onConflict,
+    ...(values.prefix ? ['--prefix', values.prefix] : []),
+    '--agent', ...agents,
+  ], root)
   if (process.exitCode === 0) {
     console.log('Ready in ' + root + '. Restart your agent session and try $debug or $orchestrator.')
   }
 }
 
-async function confirmProject(cwd, action) {
+async function confirmProject(cwd, action, collisions = [], onConflict = 'skip') {
   if (!process.stdin.isTTY) throw Error('Use --yes to confirm project installation, or --list to inspect the catalog.')
+  let notice = ' Existing skills with matching names will be kept untouched.'
+  if (collisions.length) {
+    const names = collisions.map(c => c.targetName).join(', ')
+    if (onConflict === 'overwrite') notice = ` WARNING: existing skills (${names}) will be overwritten.`
+    else if (onConflict === 'rename') notice = ` Colliding skills (${names}) will be installed alongside with a prefix.`
+    else notice = ` Existing skills (${names}) will be kept untouched (skipped).`
+  }
   const prompt = createInterface({ input: process.stdin, output: process.stdout })
-  const answer = await prompt.question(action + ' in ' + cwd + '? Matching skills may be replaced. [y/N] ')
+  const answer = await prompt.question(action + ' in ' + cwd + '?' + notice + ' [y/N] ')
   prompt.close()
   if (!/^y(es)?$/i.test(answer.trim())) process.exit(1)
 }
 
 async function install(args, target) {
   const project = args.includes('--project')
-  args = args.map(arg => arg === 'conductor' ? 'orchestrator' : arg.replace(/^--skill=conductor$/, '--skill=orchestrator'))
-  // Match the Skills CLI's option names, including compact short options.
+  args = expandMultiFlags(
+    args.map(arg => arg === 'conductor' ? 'orchestrator' : arg.replace(/^--skill=conductor$/, '--skill=orchestrator')),
+    ['--skill', '-s', '--agent', '-a']
+  )
   const { values } = parseArgs({
     args, strict: false, allowPositionals: true,
     options: {
       global: { type: 'boolean', short: 'g' },
       list: { type: 'boolean', short: 'l' },
       yes: { type: 'boolean', short: 'y' },
+      'dry-run': { type: 'boolean' },
       agent: { type: 'string', short: 'a', multiple: true },
       skill: { type: 'string', short: 's', multiple: true },
+      prefix: { type: 'string' },
+      'on-conflict': { type: 'string' },
+      force: { type: 'boolean' },
     },
   })
   if (project && values.global) {
     console.error('Choose either --project or --global.')
     process.exit(1)
+  }
+
+  const source = fileURLToPath(new URL('../skills/', import.meta.url))
+  if (values.list) {
+    const bundled = await listBundledSkills(source)
+    for (const s of bundled) console.log(`${s.name} - ${s.description}`)
+    process.exitCode = 0
+    return
   }
 
   let cwd = process.cwd()
@@ -110,22 +210,43 @@ async function install(args, target) {
     }
   }
 
-  // The Skills CLI otherwise offers a second scope selector, including global.
-  if (project && !values.list && !values.yes) {
-    await confirmProject(cwd, 'Install selected skills (default: all)')
-    args.push('--yes')
+  const scope = project ? 'project' : 'global'
+  const agents = values.agent?.length ? values.agent : defaultAgents
+  const onConflict = conflictMode(values)
+  const requestedSkills = values.skill?.length ? values.skill : undefined
+  const plan = await planSkillInstall({
+    source, cwd, scope, requestedSkills, agents, onConflict, prefix: values.prefix,
+  })
+  const guidance = project ? projectGuidance(cwd) : { projectRules: [], projectSkills: [] }
+
+  if (values['dry-run']) {
+    console.log(JSON.stringify({
+      scope, root: cwd, agents, skills: plan.selected,
+      toInstall: plan.install, rename: plan.rename, onConflict,
+      ...(values.prefix && { prefix: values.prefix }),
+      ...guidance, collisions: plan.collisions,
+    }, null, 2))
+    process.exitCode = 0
+    return
   }
 
-  const source = fileURLToPath(new URL('../skills/', import.meta.url))
-  const cli = fileURLToPath(import.meta.resolve('skills/bin/cli.mjs'))
-  const scope = project ? [] : ['--global']
-  const agents = values.agent
-    ? [] : ['--agent', ...defaultAgents]
-  const options = args.filter(arg => !['--project', '--global', '-g'].includes(arg))
-  const result = spawnSync(process.execPath, [cli, 'add', source, ...scope, ...agents, ...options], {
-    cwd, stdio: 'inherit',
-  })
+  if (project && !values.yes) {
+    await confirmProject(cwd, 'Install selected skills (default: all)', plan.collisions, onConflict)
+  }
 
-  if (result.error) console.error(result.error.message)
-  process.exitCode = result.status ?? 1
+  const result = await executeSkillInstall({ source, cwd, scope, agents, plan })
+  if (result.installed?.length) {
+    console.log(`Installed ${plan.install.length} skill(s) (${scope}) for ${agents.join(', ')}.`)
+  }
+  for (const line of formatCollisions(plan.collisions)) console.log(line)
+  if (guidance.projectRules.length || guidance.projectSkills.length) {
+    const refs = [...guidance.projectRules, ...guidance.projectSkills.map(s => s.path)]
+    console.log(`Detected project guidance (${refs.join(', ')}); Arnstack skills will follow these conventions.`)
+  }
+  if (result.failed?.length) {
+    for (const fail of result.failed) console.error(`${fail.skill} (${fail.agent}): ${fail.message}`)
+    process.exitCode = 1
+    return
+  }
+  process.exitCode = 0
 }
