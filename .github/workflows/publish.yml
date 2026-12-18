@@ -1,16 +1,125 @@
 name: Publish to npm
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  id-token: write
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
-  publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+  auto-release:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Skip if HEAD is already a release commit
+        id: check
+        run: |
+          MSG="$(git log -1 --format=%s)"
+          if [[ "$MSG" == *"[skip ci]"* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping already-released commit: $MSG"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci --ignore-scripts
+      - if: steps.check.outputs.skip != 'true'
+        run: npm test
+      - name: Compute next release version
+        if: steps.check.outputs.skip != 'true'
+        id: version
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          PKG_NAME="$(node -p 'require("./package.json").name')"
+          LOCAL="$(node -p 'require("./package.json").version')"
+          ERR_FILE="$RUNNER_TEMP/npm-view.err"
+          if ! PUBLISHED="$(npm view "$PKG_NAME" version 2>"$ERR_FILE")"; then
+            if grep -q 'E404' "$ERR_FILE"; then
+              PUBLISHED=""
+            else
+              cat "$ERR_FILE" >&2
+              exit 1
+            fi
+          fi
+          rm -f "$ERR_FILE"
+          TAGS="$(git tag --list 'v*')"
+          RESULT="$(LOCAL="$LOCAL" PUBLISHED="$PUBLISHED" TAGS="$TAGS" node -e '
+            const parse = v => {
+              const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec((v || "").trim());
+              return m ? m.slice(1).map(Number) : null;
+            };
+            const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+            const local = parse(process.env.LOCAL);
+            if (!local) throw new Error(`Invalid package.json version: ${process.env.LOCAL}`);
+            const published = parse(process.env.PUBLISHED);
+            const tags = (process.env.TAGS || "").split(/\r?\n/).map(parse).filter(Boolean);
+            const highest = [local, ...(published ? [published] : []), ...tags]
+              .reduce((max, cur) => (cmp(cur, max) > 0 ? cur : max));
+            const aheadOfPublished = !published || cmp(local, published) > 0;
+            const aheadOfTags = tags.every(t => cmp(local, t) > 0);
+            const manualBump = aheadOfPublished && aheadOfTags && published !== null;
+            const next = manualBump
+              ? local.join(".")
+              : `${highest[0]}.${highest[1]}.${highest[2] + 1}`;
+            const bump = !manualBump;
+            console.log(`${next} ${bump}`);
+          ')"
+          read -r NEXT BUMP <<< "$RESULT"
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "Current: $LOCAL | npm: ${PUBLISHED:-none} | Next: $NEXT (bump=$BUMP)"
+      - name: Bump package version
+        if: steps.check.outputs.skip != 'true' && steps.version.outputs.bump == 'true'
+        run: npm version "${{ steps.version.outputs.next }}" --no-git-tag-version
+      - name: Publish to npm
+        if: steps.check.outputs.skip != 'true'
+        run: npm publish --access public
+      - name: Commit, tag and create GitHub Release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.next }}
+          BUMP: ${{ steps.version.outputs.bump }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          if [ "$BUMP" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "Release $TAG [skip ci]"
+            git tag "$TAG"
+            git push origin HEAD:main "$TAG" || {
+              echo "main moved during publish; pushing tag $TAG only." >&2
+              git push origin "$TAG"
+            }
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+          gh release create "$TAG" --verify-tag --generate-notes --title "arnstack $TAG"
+
+  publish-tag:
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
