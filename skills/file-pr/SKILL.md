@@ -14,6 +14,25 @@ contents match the goal. Trace side effects on existing consumers. For UI
 changes, compare a similar screen and check reuse of established controls and
 patterns. Mention material regression risks and verification gaps in the PR.
 
+While working or reviewing, you may find problems the task did not ask about.
+Verify each one is real before acting, then handle it by size:
+
+- Small and needed for this change (same files, same cause, or the change is
+  wrong without it): fix it in this PR and mention it in the description.
+- Small, valid, but unrelated: leave it out of this PR. Note it in the
+  description, or open a separate small PR if it is quick.
+- Large or unrelated enough to deserve its own review: search open issues and
+  PRs first. If none covers it, file a new issue with the repro, evidence and
+  affected paths. Fix it in a separate PR with `Closes #<issue>` when it is
+  valid and in scope for the user.
+- An open issue or PR already covers it only partly: do not duplicate it. Add a
+  comment with the missing cases or newly found evidence, using the
+  `leaving-pr-comments` skill.
+
+Never bundle a large unrelated fix into the current PR. Link any issues or PRs
+raised this way in the description and final summary. Drop anything you cannot
+reproduce or support with evidence.
+
 PR titles usually become commit messages, so follow the repository's title
 conventions. Look at recently merged PRs and Git history for examples. Prefer a
 concise, human-readable title that explains why the change matters:
