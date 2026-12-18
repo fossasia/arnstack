@@ -530,7 +530,7 @@ All registered assignments share the goal's slot and reported token limits. Only
 
 For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status` for a summary and `arnstack flow brief <id>` for a single assignment. Reserve `--json` and full logs for recovery or investigation.
 
-The budget uses **reported usage**. Supply each incremental count once with `--tokens N` on a plan, delegate or result command. Include parent and sub-agent calls, retries and reviews. Unknown usage stays unmeasured. The CLI can pause new starts, but it cannot interrupt an in-flight provider request or enforce a provider billing limit.
+The budget uses **reported usage**. Supply each incremental count once with `--tokens N` on a plan, delegate or result command. Include parent and sub-agent calls, retries and reviews. Unknown usage stays unmeasured. To summarize finished goals, pipe `arnstack resume --json` output (one run or a JSON array) into `node skills/orchestrator/scripts/benchmark.mjs`. It reports totals, tokens per delivered goal and first-pass rate, and exits 1 and lists attempts with no reported usage rather than counting them as zero. The CLI can pause new starts, but it cannot interrupt an in-flight provider request or enforce a provider billing limit.
 
 ![Count all active reservations and reported usage across leads and children. Pause new starts at the token threshold. After a report or decision, recompute capacity and ready work.](flows/budget.svg)
 
