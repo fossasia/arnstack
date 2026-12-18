@@ -24,7 +24,7 @@ arnstack flow delegate|lost|failed|retry|cancel|reset <id> <attempt> "<evidence>
 arnstack [install] [--global | --project] [--list] [--dry-run]
                    [--skill <name>...] [--agent <name>...] [--prefix str]
                    [--on-conflict skip|rename|overwrite] [--force] [--yes]
-Defaults to global installation for Codex, Claude Code and Antigravity.
+Defaults to global installation for Codex, Claude Code and Antigravity (shared with T3 Code).
 --project installs at the nearest initialized project or Git root.
 --on-conflict defaults to skip so existing project or user skills are kept untouched.
 arnstack init [directory] [--dry-run] [--mode direct|team-lead|orchestrator]
