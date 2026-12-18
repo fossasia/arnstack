@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -134,4 +134,53 @@ test('setup previews, confirms and installs into a new project without touching 
   assert.ok(!existsSync(join(home, '.agents/skills')))
   assert.ok(!existsSync(join(target, '.claude')))
   assert.ok(!existsSync(join(root, '.agents')))
+})
+
+test('setup and install skip colliding project or user skills by default and support rename, prefix and overwrite', t => {
+  const { root, home, run } = fixture(t)
+  const app = join(root, 'repo')
+  mkdirSync(join(app, '.agents/skills/review'), { recursive: true })
+  mkdirSync(join(app, '.claude/rules'), { recursive: true })
+  const customReview = '# Repo Review\nCheck license headers.\n'
+  writeFileSync(join(app, '.agents/skills/review/SKILL.md'), customReview)
+  writeFileSync(join(app, 'CLAUDE.md'), '# Repo rules\nUse pnpm.\n')
+  writeFileSync(join(app, '.claude/rules/auth.md'), 'Validate tokens.\n')
+
+  const preview = run(app, 'setup', '--agent', 'codex', '--dry-run')
+  assert.equal(preview.status, 0, preview.stderr)
+  const previewJson = JSON.parse(preview.stdout)
+  assert.deepEqual(previewJson.projectRules, ['.claude/rules/auth.md', 'CLAUDE.md'])
+  assert.deepEqual(previewJson.projectSkills, [{ name: 'review', path: '.agents/skills/review/SKILL.md' }])
+  assert.deepEqual(previewJson.collisions.map(c => [c.name, c.action]), [['review', 'skip']])
+
+  const setup = run(app, 'setup', '--agent', 'codex', '--yes')
+  assert.equal(setup.status, 0, setup.stderr + setup.stdout)
+  assert.match(setup.stdout, /Kept existing skills untouched.*review/)
+  assert.equal(read(join(app, '.agents/skills/review/SKILL.md')), customReview)
+  assert.ok(existsSync(join(app, '.agents/skills/debug/SKILL.md')))
+
+  const renamed = run(app, 'install', '--project', '--skill', 'review', '--agent', 'codex', '--on-conflict', 'rename', '--yes')
+  assert.equal(renamed.status, 0, renamed.stderr + renamed.stdout)
+  assert.equal(read(join(app, '.agents/skills/review/SKILL.md')), customReview)
+  assert.ok(existsSync(join(app, '.agents/skills/arnstack-review/SKILL.md')))
+
+  const repeatRenamed = run(app, 'install', '--project', '--skill', 'review', '--agent', 'codex', '--prefix', 'arnstack-', '--yes')
+  assert.equal(repeatRenamed.status, 0, repeatRenamed.stderr + repeatRenamed.stdout)
+  assert.equal(read(join(app, '.agents/skills/review/SKILL.md')), customReview)
+
+  const prefixed = run(app, 'install', '--project', '--skill', 'debug', '--agent', 'codex', '--prefix', 'custom-', '--yes')
+  assert.equal(prefixed.status, 0, prefixed.stderr + prefixed.stdout)
+  assert.ok(existsSync(join(app, '.agents/skills/custom-debug/SKILL.md')))
+
+  const overwritten = run(app, 'install', '--project', '--skill', 'review', '--agent', 'codex', '--on-conflict', 'overwrite', '--yes')
+  assert.equal(overwritten.status, 0, overwritten.stderr + overwritten.stdout)
+  assert.notEqual(read(join(app, '.agents/skills/review/SKILL.md')), customReview)
+
+  // Global installs also keep existing user-owned skills intact by default.
+  mkdirSync(join(home, '.agents/skills/review'), { recursive: true })
+  writeFileSync(join(home, '.agents/skills/review/SKILL.md'), '# Personal review\n')
+  const globalInstall = run(app, 'install', '--global', '--skill', 'review', 'debug', '--agent', 'codex', '--yes')
+  assert.equal(globalInstall.status, 0, globalInstall.stderr + globalInstall.stdout)
+  assert.equal(read(join(home, '.agents/skills/review/SKILL.md')), '# Personal review\n')
+  assert.ok(existsSync(join(home, '.agents/skills/debug/SKILL.md')))
 })

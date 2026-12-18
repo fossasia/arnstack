@@ -4,7 +4,7 @@ Use the development CLI from an installed checkout. In these examples `arnstack`
 
 ## Set up a project in one command
 
-Run `arnstack setup` from the target project or `arnstack setup ./app` for a new directory. Use `--dry-run` to preview the target, skill scope and preferences. After confirmation, setup initializes the private record and installs the whole pack in that project. To install a subset or configure preferences separately, use the commands below.
+Run `arnstack setup` from the target project or `arnstack setup ./app` for a new directory. Use `--dry-run` to preview the target, skill scope, preferences, detected project guidance and any skill collisions. After confirmation, setup initializes the private record and installs non-colliding skills in that project (`--on-conflict skip` by default, or use `--on-conflict rename`, `--prefix arnstack-`, or `--on-conflict overwrite`). To install a subset or configure preferences separately, use the commands below.
 
 ## Initialize or reconfigure
 
@@ -42,7 +42,7 @@ arnstack init --learning off
 
 Use the approval command only after reviewing the preview and substituting its fingerprint. The approval applies to the displayed facts in that project. If the files change, scan again.
 
-Private mode scans at initialization and on explicit refresh. The learn skill can request a refresh at verification or handoff. There is no background watcher. The scanner recognizes package.json, pyproject.toml, Cargo.toml, go.mod, AGENTS.md and t3.json. It records hashes and known npm script names only. It skips symlinks and files larger than 1 MiB. It never executes scripts. A missing or changed file drops out of recall and appears under stale. Verification of command outcomes remains separate.
+Private mode scans at initialization and on explicit refresh. The learn skill can request a refresh at verification or handoff. There is no background watcher. The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `t3.json`, `.cursorrules`, `.codex/instructions.md`, `.gemini/GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/`, `.cursor/rules/` and non-Arnstack local `SKILL.md` files. It records hashes, rule/skill paths and known npm script names only. It skips symlinks and files larger than 1 MiB. It never executes scripts. A missing or changed file drops out of recall and appears under stale. Verification of command outcomes remains separate.
 
 Off suspends recall and scanning. Forget clears manifest facts while preserving settings and checkpoints. A later scan can relearn facts. There is no automatic global or team write.
 

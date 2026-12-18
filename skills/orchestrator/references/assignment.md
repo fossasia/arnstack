@@ -4,7 +4,7 @@ Adapted by Arnstack from Kiro Crew v0.15.0, goal-conductor's work-items, round-0
 
 ## Before the first assignment
 
-Read the request, current branch, linked issue and existing PRs once. Read only relevant project guidance, build and test instructions. State the outcome, current state, proposed items, acceptance evidence, concurrency and material assumptions briefly. Keep the initial model context small. Never copy credentials or raw session logs.
+Read the request, current branch, linked issue and existing PRs once. Read only relevant project guidance, rule files (`AGENTS.md`, `CLAUDE.md`, `.claude/rules/`, `.gemini/`, `.codex/`, `t3.json`), matching project-local skills (`.agents/skills/`, `.claude/skills/`), and build/test instructions. State the outcome, current state, proposed items, acceptance evidence, concurrency and material assumptions briefly. Keep the initial model context small. Never copy credentials or raw session logs.
 
 A separate assignment should satisfy all three conditions.
 

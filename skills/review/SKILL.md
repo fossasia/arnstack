@@ -10,7 +10,7 @@ metadata:
 
 Adapted by arnstack from Kiro Crew for scoped assignments.
 
-Start with the original request and acceptance criteria. Inspect the plan or current diff against its base without inheriting the author's conclusions. For plans check missing requirements, hidden dependencies and which existing workflows must keep working.
+Start with the original request, acceptance criteria, repository rules (`AGENTS.md`, `CLAUDE.md`, `.claude/rules/`) and any project-local review skills (`.agents/skills/`, `.claude/skills/`). Layer the repo's review rules and checklists onto this review while keeping findings strictly independent and read-only. Inspect the plan or current diff against its base without inheriting the author's conclusions. For plans check missing requirements, hidden dependencies and which existing workflows must keep working.
 
 For every change, trace side effects beyond the edited files. Compare affected consumers with the base and check what should stay unchanged. For any UI impact, including indirect changes through shared styles or data, compare the result with an established screen and check reuse of existing components, tokens and interaction patterns. Cite the relevant consumer or UI reference and any gaps, even in a clean review.
 

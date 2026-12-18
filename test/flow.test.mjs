@@ -327,3 +327,18 @@ test('run defaults to BRD.md only when it exists in the current directory', t =>
   assert.match(state().brd, /BRD\.md$/)
   assert.equal(state().parallel, 1)
 })
+
+test('flow brief surfaces project rules and non-arnstack local skills to sub-agents', t => {
+  const { call, write, cwd } = fixture(t)
+  mkdirSync(join(cwd, '.claude/rules'), { recursive: true })
+  mkdirSync(join(cwd, '.agents/skills/review'), { recursive: true })
+  write('CLAUDE.md', '# Repo conventions\nUse strict mode.\n')
+  write('.claude/rules/api.md', 'Return JSON errors.\n')
+  write('.agents/skills/review/SKILL.md', '# Custom Repo Review\n')
+
+  call('run brief.md')
+  call('flow plan', spec)
+  const brief = JSON.parse(call('flow brief api'))
+  assert.deepEqual(brief.projectRules, ['.claude/rules/api.md', 'CLAUDE.md'])
+  assert.deepEqual(brief.projectSkills, [{ name: 'review', path: '.agents/skills/review/SKILL.md' }])
+})
