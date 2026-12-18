@@ -526,6 +526,15 @@ After plan review, start the lead. With three slots and a verified contract the 
 
 All registered assignments share the goal's slot and reported token limits. Only the parent writes state. The CLI cannot count unregistered sessions or meter unreported usage. Do not start a separate child goal to bypass a limit.
 
+### Model routing hints
+
+Routing is advisory. Arnstack records and recommends. It never starts a model or selects a host. `flow brief <id>` includes `routing` with a `tier` (`strongest`, `standard`, `fast` or `inherit`), an optional `model` and `reasoning` (`low`, `medium`, `high`), and the `source` of the choice.
+
+- Default: reviews use `strongest`. Everything else is `inherit`, meaning the parent session's model. Test work is not sent to `fast` by default.
+- After two failed attempts an item is recommended `strongest`. This threshold is an unbenchmarked heuristic. Measure it with `benchmark.mjs` before relying on it.
+- Set a project role map with `arnstack roles set <role> [--tier t] [--model id] [--reasoning r]`, `roles show` and `roles clear <role>`. Roles are `plan-review`, `review`, `build`, `debug`, `design`, `test` and `team-lead`. A run copies the map when it starts.
+- `flow reserve <id> --tier t --reasoning r` records what you actually chose and takes precedence.
+
 ### Context and token use
 
 For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status` for a summary and `arnstack flow brief <id>` for a single assignment. Reserve `--json` and full logs for recovery or investigation.

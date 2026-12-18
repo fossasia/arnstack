@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
+import { validateRole } from './routing.mjs'
 import { learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
 
 const base = join(homedir(), '.arnstack')
@@ -265,9 +266,28 @@ export function context() {
   return { root, dir, state }
 }
 
+// Role map for advisory model routing. Stored privately. A run copies it when it starts.
+function roles(dir, state, [action = 'show', role, ...rest]) {
+  if (action === 'show' && !role) return { roles: state.roles ?? {} }
+  if (action === 'clear' && role && !rest.length) {
+    return update(dir, 'project.json', current => {
+      const { [role]: removed, ...kept } = current.roles ?? {}
+      if (!removed) throw Error('No such role is set.')
+      return { ...current, roles: kept }
+    }).roles
+  }
+  if (action !== 'set' || !role) throw Error('Use roles show, set <role> [--tier t] [--model id] [--reasoning r] or clear <role>.')
+  const { values, positionals } = parseArgs({ args: rest, allowPositionals: true,
+    options: { tier: { type: 'string' }, model: { type: 'string' }, reasoning: { type: 'string' } } })
+  if (positionals.length) throw Error('Unexpected roles argument.')
+  const entry = validateRole(role, values)
+  return update(dir, 'project.json', current => ({ ...current, roles: { ...current.roles, [role]: entry } })).roles
+}
+
 export function projectCommand([command, ...args]) {
   if (command === 'init') return init(args)
   const { root, dir, state } = context()
+  if (command === 'roles') return roles(dir, state, args)
   if (command === 'memory') return memory(root, dir, state, args)
   return checkpoint(root, dir, args)
 }

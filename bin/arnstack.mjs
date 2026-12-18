@@ -31,6 +31,7 @@ arnstack init [directory] [--dry-run] [--mode direct|team-lead|orchestrator]
               [--effort economy|balanced|thorough] [--learning private|review|off]
               [--tracking ask|github|off]
 arnstack memory show|scan [--approve <fingerprint>]|forget
+arnstack roles show|set <role> [--tier t] [--model id] [--reasoning low|medium|high]|clear <role>
 arnstack checkpoint save|show <goal-id>`)
   process.exit(0)
 }
@@ -41,7 +42,7 @@ try {
   } else if (['run', 'status', 'resume', 'flow'].includes(args[0])) {
     const response = orchestrate(args)
     if (response) console.log(response)
-  } else if (['init', 'memory', 'checkpoint'].includes(args[0])) {
+  } else if (['init', 'memory', 'checkpoint', 'roles'].includes(args[0])) {
     console.log(JSON.stringify(projectCommand(args), null, 2))
   } else if (!args.length || args[0].startsWith('-')) {
     await install(args)

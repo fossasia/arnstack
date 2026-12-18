@@ -1,7 +1,7 @@
 // Adapted from Orca's dispatch lifecycle and decision gate tests. See NOTICE.md.
 import { randomUUID } from 'node:crypto'
 import { revision } from './project.mjs'
-import { TIERS } from './routing.mjs'
+import { REASONING, TIERS } from './routing.mjs'
 
 const DISPATCH_CIRCUIT_BREAK_FAILURES = 3
 export const active = item => ['launching', 'unknown', 'running', 'reported'].includes(item.status)
@@ -75,16 +75,19 @@ export function begin(run, item, root, options, handle, snapshot) {
   if (!ready(run, item) || exhausted(run) || run.items.filter(active).length >= run.parallel)
     fail('Item is waiting, already assigned, or over budget.')
   const placement = {}
-  for (const k of ['provider', 'model', 'workspace', 'tier']) {
+  for (const k of ['provider', 'model', 'workspace', 'tier', 'reasoning']) {
     if (options[k] !== undefined) placement[k] = line(options[k], 160)
   }
   if (placement.tier && !TIERS.includes(placement.tier)) fail(`Choose --tier from ${TIERS.join(', ')}.`)
+  if (placement.reasoning && !REASONING.includes(placement.reasoning)) fail(`Choose --reasoning from ${REASONING.join(', ')}.`)
   const previous = item.attempt
   delete item.handle
   delete item.report
   delete item.delegation
   if (placement.tier) item.tierPlacement = placement.tier
   else delete item.tierPlacement
+  if (placement.reasoning) item.reasoningPlacement = placement.reasoning
+  else delete item.reasoningPlacement
   item.attempt++
   item.request = randomUUID()
   item.status = 'launching'
