@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { grade } from '../skills/orchestrator/scripts/evaluate.mjs'
 
@@ -26,4 +30,14 @@ test('a timeout never proves that an attempt ended', () => {
 test('stop exactly the requested worker without starting a replacement', () => {
   assert.deepEqual(check(0, [stopped], { stop: 'api-1' }), [])
   assert.equal(check(1, [stopped, ui], { stop: 'ui-1' }).length, 3)
+})
+
+test('evaluate CLI runs when invoked through a symlink', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'arn-eval-link-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const link = join(dir, 'evaluate.mjs')
+  symlinkSync(resolve('skills/orchestrator/scripts/evaluate.mjs'), link)
+  const res = spawnSync(process.execPath, [link], { input: JSON.stringify({ expectedStarts: 0, events: [] }), encoding: 'utf8' })
+  assert.equal(res.status, 0, res.stderr)
+  assert.deepEqual(JSON.parse(res.stdout), { failures: [] })
 })

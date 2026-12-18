@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -60,4 +60,11 @@ test('benchmark script summarizes a real delivered run and fails on missing usag
   assert.equal(summary.completed, 1)
   assert.equal(summary.tokens.total, 600)
   assert.deepEqual(summary.missingUsage, ['main:test#1'])
+
+  // Also works when invoked through a symlink (as Claude Code installs do).
+  const link = join(temp, 'benchmark.mjs')
+  symlinkSync(script, link)
+  const viaLink = spawnSync(process.execPath, [link], { input: JSON.stringify([run]), encoding: 'utf8' })
+  assert.equal(viaLink.status, 1)
+  assert.deepEqual(JSON.parse(viaLink.stdout).missingUsage, ['main:test#1'])
 })
