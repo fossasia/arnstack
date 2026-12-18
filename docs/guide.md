@@ -615,8 +615,15 @@ Project settings, facts and task records live under `~/.arnstack/projects/<id>/`
 | `arnstack init --learning review` | Require review before new scan results are saved. |
 | `arnstack memory scan --approve <fingerprint>` | Save the reviewed scan using its exact fingerprint. Changed files require another preview. |
 | `arnstack memory forget` | Clear recorded facts. Settings, goals and checkpoints remain. A later scan can relearn facts. |
+| `arnstack memory learn <key> "<value>" --evidence "<proof>" [--kind command\|convention]` | Record a verified fact. Stored privately, tied to the current commit and dropped from briefs once HEAD changes. Review mode previews first and needs `--approve <fingerprint>`. |
+| `arnstack memory lesson "<cause>" "<rule>" [--scope project\|global\|team]` | Record a correction. Project lessons are stored privately. Global and team lessons only queue a candidate. |
+| `arnstack memory candidates` | List pending and resolved global or team candidates. |
+| `arnstack memory promote <id> [--file path.md]` | Preview a candidate. Add `--yes` to apply it: global rules go to `~/.arnstack/preferences.json`, team rules to `AGENTS.md` (or a Markdown file inside the repo). |
+| `arnstack memory reject <id>` / `memory undo <id>` | Reject a candidate, or revert an applied promotion and return it to pending. |
 | `arnstack init --learning off` | Suspend fact recall and scanning. Existing records remain on disk. |
 | `arnstack init --learning private` | Resume private scanning and refresh facts. |
+
+Learned facts, global preferences and project lessons appear under `memory` in `flow brief` output. Secrets are refused, the brief is size-capped, and nothing is written to the repo without `promote --yes`.
 
 The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `t3.json`, `.cursorrules`, `.codex/instructions.md`, `.gemini/GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/`, `.cursor/rules/` and non-Arnstack local `SKILL.md` files under `.agents/skills/`, `.claude/skills/`, `.codex/skills/` and `.gemini/skills/`. It records file hashes, rule/skill paths and the names of known npm scripts such as `test` and `build`. It skips symlinks and files over 1 MiB. A script name tells you the command exists. Run it separately to prove it passes.
 
