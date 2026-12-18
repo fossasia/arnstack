@@ -6,10 +6,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ArnavBallinCode/arnstack.git"
+    "url": "git+https://github.com/fossasia/arnstack.git"
   },
   "bugs": {
-    "url": "https://github.com/ArnavBallinCode/arnstack/issues"
+    "url": "https://github.com/fossasia/arnstack/issues"
   },
   "bin": {
     "arnstack": "bin/arnstack.mjs"
@@ -41,5 +41,5 @@
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "marked": "18.4.1"
   },
-  "homepage": "https://angarkar.tech/arnstack/"
+  "homepage": "https://fossasia.github.io/arnstack/"
 }
