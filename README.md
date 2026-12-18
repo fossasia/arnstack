@@ -1,6 +1,6 @@
 # Arnstack
 
-24 skills for planning, building, reviewing and shipping software with coding agents. Works with Codex, Claude Code and Antigravity.
+24 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
 
 [![Animated diagram: a BRD is planned in phases and checked by a fresh reviewer. Sub-agents build, the orchestrator verifies each report, fresh sessions review and test, and each phase ships as one pull request.](docs/explainer/brd-to-production.gif)](https://fossasia.github.io/arnstack/explainers/brd-to-production.html)
 
