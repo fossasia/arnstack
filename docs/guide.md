@@ -13,7 +13,7 @@ npm install -g github:fossasia/arnstack
 arnstack install --global
 ```
 
-The first command makes `arnstack` available in your terminal. The second installs the skills for Codex, Claude Code and Antigravity under your user account. Confirm the skills you want and review any name conflicts. To target just Codex, use `arnstack install --global --agent codex` for the second command.
+The first command makes `arnstack` available in your terminal. The second installs the skills for Codex, Claude Code and Antigravity under your user account (which T3 Code and standalone sessions share). Confirm the skills you want and review any name conflicts. To target just Codex, use `arnstack install --global --agent codex` for the second command.
 
 Restart your agent session, open any existing or new repository and try `$review Check my changes for regressions.` **You do not need to run setup in each project after a global install.** Other user accounts and other laptops need their own installation.
 
