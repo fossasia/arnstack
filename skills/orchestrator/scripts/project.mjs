@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
+import { learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
 
 const base = join(homedir(), '.arnstack')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -214,8 +215,22 @@ function init(args) {
     sources: state.learning === 'off' ? [] : Object.keys(state.facts) }
 }
 
+const store = { base, read, update, revision }
+
+export function recall(root, state) {
+  return recallContext(root, state, store)
+}
+
 function memory(root, dir, state, args) {
   const [action = 'show', option, approval, ...extra] = args
+  const learning = ['learn', 'lesson', 'candidates', 'promote', 'reject', 'undo']
+  if (learning.includes(action)) {
+    if (state.learning === 'off') throw Error('Learning is off for this project.')
+    const rest = args.slice(1)
+    if (action === 'learn') return learnFact(root, dir, state, rest, store)
+    if (action === 'lesson') return recordLesson(root, dir, state, rest, store)
+    return managePromotion(root, action, rest, store)
+  }
   if (extra.length) throw Error('Unexpected memory arguments.')
   if (action === 'forget' && !option) {
     return update(dir, 'project.json', current => {
@@ -234,7 +249,7 @@ function memory(root, dir, state, args) {
       return candidate
     })
   }
-  if (action !== 'show' || option) throw Error('Use memory show, scan [--approve <fingerprint>] or forget.')
+  if (action !== 'show' || option) throw Error('Use memory show, scan, learn, lesson, candidates, promote, reject, undo or forget.')
   const live = discover(root)
   if (state.mode === 'conductor') state.mode = 'orchestrator'
   const stale = Object.keys(state.facts).filter(key => live[key]?.sha256 !== state.facts[key].sha256)

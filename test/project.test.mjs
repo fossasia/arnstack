@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -126,4 +126,49 @@ test('discover records repo rules and non-arnstack local skills without storing 
   assert.equal(shown.facts['.agents/skills/deploy/SKILL.md'].kind, 'skill')
   assert.equal(shown.facts['.agents/skills/deploy/SKILL.md'].skill, 'deploy')
   assert.ok(!JSON.stringify(shown).includes('SECRET_RULE_TOKEN'))
+})
+
+test('learned facts, lessons and approved promotions reach briefs and can be undone', t => {
+  const { root, store } = fixture(t)
+  const home = join(root, 'home')
+  const app = join(root, 'app')
+  mkdirSync(app)
+  execFileSync('git', ['init', '-q', app])
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.org', 'commit', '--allow-empty', '-qm', 'base'], { cwd: app })
+  writeFileSync(join(app, 'BRD.md'), '# Goal\nR1')
+  const call = (args, input, expected = 0) => {
+    const r = spawnSync(process.execPath, [cli, ...args], {
+      cwd: app, encoding: 'utf8', input,
+      env: { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' },
+    })
+    assert.equal(r.status, expected, args.join(' ') + r.stderr + r.stdout)
+    return expected ? r.stderr : (r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : r.stdout)
+  }
+  call(['init'])
+  call(['memory', 'learn', 'test', 'npm test', '--evidence', 'ran green on HEAD'])
+  assert.match(call(['memory', 'learn', 'k', 'x', '--evidence', 'token=sk-abcdefghijklmnopqrstuvwxyz'], undefined, 1), /Secrets/)
+  call(['memory', 'lesson', 'flaky retry', 'Never retry tests blindly'])
+  const global = call(['memory', 'lesson', 'terse', 'Keep answers short', '--scope', 'global'])
+  assert.equal(global.queued, true)
+  const team = call(['memory', 'lesson', 'style', 'Use two-space indent', '--scope', 'team'])
+  call(['memory', 'promote', global.candidate.id])
+  assert.ok(!existsSync(join(store, 'preferences.json')))
+  call(['memory', 'promote', global.candidate.id, '--yes'])
+  call(['memory', 'promote', team.candidate.id, '--yes'])
+  assert.match(readFileSync(join(app, 'AGENTS.md'), 'utf8'), /Use two-space indent/)
+  call(['memory', 'promote', team.candidate.id, '--yes', '--file', '../x.md'], undefined, 1)
+  call(['run', 'BRD.md'])
+  call(['flow', 'plan'], JSON.stringify({ design: 'd', items: [{ id: 'a', requirement: 'R1', condition: 'c' }] }))
+  const brief = JSON.parse(spawnSync(process.execPath, [cli, 'flow', 'brief', 'a'], {
+    cwd: app, encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH, CI: '1' },
+  }).stdout)
+  assert.deepEqual(brief.memory.verifiedFacts.map(f => f.key), ['test'])
+  assert.deepEqual(brief.memory.globalPreferences.map(p => p.rule), ['Keep answers short'])
+  assert.deepEqual(brief.memory.lessons.map(l => l.rule), ['Never retry tests blindly'])
+  call(['memory', 'undo', team.candidate.id])
+  assert.ok(!existsSync(join(app, 'AGENTS.md')))
+  call(['memory', 'undo', global.candidate.id])
+  assert.deepEqual(call(['memory', 'candidates']).pending.map(c => c.id).sort(), [global.candidate.id, team.candidate.id].sort())
+  call(['init', '--learning', 'off'])
+  assert.match(call(['memory', 'learn', 'k', 'v', '--evidence', 'e'], undefined, 1), /off/)
 })
