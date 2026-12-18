@@ -93,6 +93,8 @@ The fixed cost worth keeping: one implementation item becomes three sessions (bu
    - Record the model actually used on `arnstack flow reserve` (`--model` already exists as a label), so usage limits show cost per tier.
 5. **Measure.** Add a "tiered vs single model" case to the comparison set in [docs/implementation-plan.md](docs/implementation-plan.md) (line 136). That list already holds provider, model and settings constant within a comparison, so the new case needs its own rule.
 
+**Status.** Shipped as advisory hints. The default is to inherit the parent model, as Claude Code and Codex subagents do. A per-role map (`arnstack roles set <role> --tier --model --reasoning`) pairs a model with a reasoning effort, as Orca, pstack and Codex do. The built-in rule that reviews use the strongest tier follows Superpowers' guidance to reserve the most capable model for whole-branch review. The role table above is a proposal. The code no longer sends tests to the cheap tier by default, because Superpowers and Aider both keep cheap models away from multi-step work and verification. The two-failure escalation is an unbenchmarked heuristic until `benchmark.mjs` shows otherwise.
+
 **Limitation.** A session can switch models only where the host allows it (T3 Code, Claude Code sub-agents). Elsewhere the picker can only recommend and record.
 
 ## 7. Proposal B: production entry point

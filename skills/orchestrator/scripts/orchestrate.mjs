@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { context, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, pending, record, recover } from './dispatch.mjs'
-import { recommendTier } from './routing.mjs'
+import { recommend } from './routing.mjs'
 
 const presets = { economy: 1, balanced: 2, thorough: 4 }
 const idPattern = /^[a-z][a-z0-9_-]{0,47}$/
@@ -153,7 +153,7 @@ function change(run, root, args, options) {
     run.used = integer(run.used + integer(tokens))
     if (cached) run.cachedUsed = integer((run.cachedUsed ?? 0) + integer(cached))
     const target = run.items.find(i => i.id === id)
-    const tier = target ? (target.tierPlacement ?? recommendTier(target, run).tier) : 'unassigned'
+    const tier = target ? recommend(target, run.roles).tier : 'unassigned'
     const bucket = (run.usageByTier ??= {})[tier] ??= { tokens: 0, cachedTokens: 0, attempts: 0 }
     bucket.tokens += integer(tokens)
     bucket.cachedTokens += cached ? integer(cached) : 0
@@ -285,10 +285,10 @@ export function orchestrate([command, ...argv]) {
     parallel: { type: 'string' }, budget: { type: 'string' }, tokens: { type: 'string' },
     host: { type: 'string' }, compact: { type: 'boolean' }, track: { type: 'string' },
     provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' },
-    tier: { type: 'string' }, 'cached-tokens': { type: 'string' },
+    tier: { type: 'string' }, reasoning: { type: 'string' }, 'cached-tokens': { type: 'string' },
   } })
   const { goal, host } = values
-  if (['provider', 'model', 'workspace', 'tier'].some(key => key in values) &&
+  if (['provider', 'model', 'workspace', 'tier', 'reasoning'].some(key => key in values) &&
       (command !== 'flow' || !['reserve', 'start'].includes(positionals[0]))) fail('Record placement with reserve or start.')
   if (values.compact && values.json) fail('Choose --compact or --json.')
   if (!idPattern.test(goal)) fail('Use a lowercase goal ID.')
@@ -316,7 +316,7 @@ export function orchestrate([command, ...argv]) {
       if (current) fail('Goal exists. Use resume or a new --goal name.')
       return { goal, brd, digest: documentHash(brd), effort: state.effort,
         parallel: integer(values.parallel ?? presets[state.effort], 12),
-        budget: values.budget ? integer(values.budget) : null, used: 0, authors: [], checkers: [], items: [],
+        budget: values.budget ? integer(values.budget) : null, used: 0, ...(state.roles && { roles: state.roles }), authors: [], checkers: [], items: [],
         track: values.track ?? (['github', 'off'].includes(state.tracking) ? state.tracking : 'ask') }
     })
   } else if (command === 'flow' && ['brief', 'history'].includes(positionals[0])) {
@@ -338,11 +338,10 @@ export function orchestrate([command, ...argv]) {
     const dependencies = current.items.filter(i => i.id !== 'plan-review' && item.after.includes(i.id) && !(i.gate && i.phase))
       .map(i => [i.id, i.condition, i.evidence])
     const guidance = projectGuidance(root)
-    const { tier, reason } = recommendTier(item, current)
     const learned = recall(root, state)
     const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length
     return JSON.stringify({ design: current.design, item: brief, dependencies,
-      routing: { tier: item.tierPlacement ?? tier, reason: item.tierPlacement ? 'recorded at reserve' : reason },
+      routing: recommend(item, current.roles),
       ...(hasMemory && { memory: learned }),
       ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
       ...(guidance.projectSkills.length && { projectSkills: guidance.projectSkills }),
