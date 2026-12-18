@@ -1,6 +1,7 @@
 // Adapted from Orca's dispatch lifecycle and decision gate tests. See NOTICE.md.
 import { randomUUID } from 'node:crypto'
 import { revision } from './project.mjs'
+import { TIERS } from './routing.mjs'
 
 const DISPATCH_CIRCUIT_BREAK_FAILURES = 3
 export const active = item => ['launching', 'unknown', 'running', 'reported'].includes(item.status)
@@ -74,13 +75,16 @@ export function begin(run, item, root, options, handle, snapshot) {
   if (!ready(run, item) || exhausted(run) || run.items.filter(active).length >= run.parallel)
     fail('Item is waiting, already assigned, or over budget.')
   const placement = {}
-  for (const k of ['provider', 'model', 'workspace']) {
+  for (const k of ['provider', 'model', 'workspace', 'tier']) {
     if (options[k] !== undefined) placement[k] = line(options[k], 160)
   }
+  if (placement.tier && !TIERS.includes(placement.tier)) fail(`Choose --tier from ${TIERS.join(', ')}.`)
   const previous = item.attempt
   delete item.handle
   delete item.report
   delete item.delegation
+  if (placement.tier) item.tierPlacement = placement.tier
+  else delete item.tierPlacement
   item.attempt++
   item.request = randomUUID()
   item.status = 'launching'
@@ -93,7 +97,7 @@ export function begin(run, item, root, options, handle, snapshot) {
   if (handle !== undefined) bind(run, item, handle)
 }
 
-export function recover(run, item, action, note, tokens) {
+export function recover(run, item, action, note, tokens, cachedTokens) {
   if (action === 'attach' && ['launching', 'unknown'].includes(item.status)) {
     bind(run, item, note)
     return
@@ -115,7 +119,33 @@ export function recover(run, item, action, note, tokens) {
     item.status = 'queued'
   } else fail('Invalid recovery transition. Inspect flow history before retrying.')
   const failure = action === 'failed' ? (item.handle ? 'exit' : 'launch') : undefined
-  record(item, action, { note, failure, tokens: tokens && Number(tokens) })
+  record(item, action, {
+    note, failure,
+    ...(tokens && { tokens: Number(tokens) }),
+    ...(cachedTokens && { cachedTokens: Number(cachedTokens) }),
+  })
+}
+
+function unknownAttempts(run) {
+  const missing = []
+  for (const item of run.items) {
+    const history = item.history ?? []
+    const byAttempt = new Map()
+    for (const entry of history) {
+      if (!entry.attempt) continue
+      const cur = byAttempt.get(entry.attempt) ?? { settled: false, hasHandle: false, hasTokens: false }
+      if (['accepted', 'rejected', 'blocked'].includes(entry.event) || (entry.event === 'failed' && entry.failure === 'exit')) {
+        cur.settled = true
+      }
+      if (entry.event === 'running' || entry.handle) cur.hasHandle = true
+      if (entry.tokens || entry.cachedTokens) cur.hasTokens = true
+      byAttempt.set(entry.attempt, cur)
+    }
+    for (const [attempt, info] of byAttempt) {
+      if (info.settled && info.hasHandle && !info.hasTokens) missing.push(`${item.id}#${attempt}`)
+    }
+  }
+  return missing
 }
 
 export function compact(run) {
@@ -130,6 +160,8 @@ export function compact(run) {
   const accepted = items => items.every(i => i.status === 'accepted')
   const missing = run.track === 'github' && [...(run.epic ? [] : ['epic']),
     ...(run.phases ?? []).filter(p => !p.issue).map(p => p.id)]
+  const trackedUsage = !!(run.budget || run.used > 0 || (run.cachedUsed ?? 0) > 0)
+  const unknownUsage = trackedUsage ? unknownAttempts(run) : []
   return {
     goal: run.goal, phase: run.deliveryEvidence ? 'delivered' : !run.items.length ? 'plan' :
       current && accepted(run.items.filter(i => i.phase === current.id)) ? 'ship' :
@@ -145,5 +177,8 @@ export function compact(run) {
     ...(blocked.length && { reasons: blocked.map(i => [i.id, i.status, recommendations[i.status]]) }),
     ...(questions.length && { questions }),
     ...(run.budget && { reportedTokens: run.used, budget: run.budget, paused: !!exhausted(run) }),
+    ...(run.cachedUsed && { cachedTokens: run.cachedUsed }),
+    ...(run.usageByTier && Object.keys(run.usageByTier).length && { usageByTier: run.usageByTier }),
+    ...(unknownUsage.length && { unknownUsage }),
   }
 }

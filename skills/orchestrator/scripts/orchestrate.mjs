@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { context, projectCommand, projectGuidance, read, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, pending, record, recover } from './dispatch.mjs'
+import { recommendTier } from './routing.mjs'
 
 const presets = { economy: 1, balanced: 2, thorough: 4 }
 const idPattern = /^[a-z][a-z0-9_-]{0,47}$/
@@ -139,6 +140,7 @@ function invalidate(run, id) {
 
 function change(run, root, args, options) {
   const { tokens } = options
+  const cached = options['cached-tokens']
   const [action, id, value, evidence] = args
   if (args.length > 4) fail('Too many arguments.')
   if (action === 'budget' && !value && !tokens) {
@@ -146,7 +148,17 @@ function change(run, root, args, options) {
     return
   }
   if (tokens && !['report', 'block', 'reject', 'accept', 'plan', 'failed', 'cancel', 'delegate'].includes(action)) fail('Record usage with a result.')
-  if (tokens) run.used = integer(run.used + integer(tokens))
+  if (cached && !tokens) fail('Report --cached-tokens together with --tokens.')
+  if (tokens) {
+    run.used = integer(run.used + integer(tokens))
+    if (cached) run.cachedUsed = integer((run.cachedUsed ?? 0) + integer(cached))
+    const target = run.items.find(i => i.id === id)
+    const tier = target ? (target.tierPlacement ?? recommendTier(target, run).tier) : 'unassigned'
+    const bucket = (run.usageByTier ??= {})[tier] ??= { tokens: 0, cachedTokens: 0, attempts: 0 }
+    bucket.tokens += integer(tokens)
+    bucket.cachedTokens += cached ? integer(cached) : 0
+    bucket.attempts++
+  }
   if (action === 'plan' && !id && !run.items.length) {
     Object.assign(run, plan())
     return
@@ -186,7 +198,7 @@ function change(run, root, args, options) {
     if (item.mode !== 'team-lead' || item.status !== 'running' || item.delegation || pending(item).length ||
         !run.items.some(i => i.lead === id)) fail('Expected a running lead with scoped children.')
     item.delegation = note
-    record(item, action, { note, tokens: tokens && Number(tokens) })
+    record(item, action, { note, tokens: tokens && Number(tokens), cachedTokens: cached && Number(cached) })
     return
   }
   if (item.delegation && ['cancel', 'failed', 'reject', 'block'].includes(action)) {
@@ -198,7 +210,7 @@ function change(run, root, args, options) {
     delete item.delegation
   }
   if (['attach', 'lost', 'failed', 'retry', 'cancel', 'reset'].includes(action)) {
-    return recover(run, item, action, note, tokens)
+    return recover(run, item, action, note, tokens, cached)
   }
   if (pending(item).length && ['report', 'accept'].includes(action)) fail('Resolve pending decisions first.')
   if (item.status === 'running' && ['report', 'block'].includes(action)) {
@@ -216,7 +228,7 @@ function change(run, root, args, options) {
     delete item.snapshot
   } else fail('Invalid transition or duplicate report.')
   const failure = action === 'reject' ? (isGate(item) ? 'verification' : 'implementation') : undefined
-  record(item, action, { note, failure, revision: item.revision, tokens: tokens && Number(tokens) })
+  record(item, action, { note, failure, revision: item.revision, tokens: tokens && Number(tokens), cachedTokens: cached && Number(cached) })
 }
 
 // Issue tracking records links only. The host creates and updates issues under the user's authorization.
@@ -273,13 +285,14 @@ export function orchestrate([command, ...argv]) {
     parallel: { type: 'string' }, budget: { type: 'string' }, tokens: { type: 'string' },
     host: { type: 'string' }, compact: { type: 'boolean' }, track: { type: 'string' },
     provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' },
+    tier: { type: 'string' }, 'cached-tokens': { type: 'string' },
   } })
   const { goal, host } = values
-  if (['provider', 'model', 'workspace'].some(key => key in values) &&
+  if (['provider', 'model', 'workspace', 'tier'].some(key => key in values) &&
       (command !== 'flow' || !['reserve', 'start'].includes(positionals[0]))) fail('Record placement with reserve or start.')
   if (values.compact && values.json) fail('Choose --compact or --json.')
   if (!idPattern.test(goal)) fail('Use a lowercase goal ID.')
-  if (values.tokens && command !== 'flow') fail('Only flow results can record usage.')
+  if ((values.tokens || values['cached-tokens']) && command !== 'flow') fail('Only flow results can record usage.')
   if (host && !['run', 'resume'].includes(command)) fail('Use --host with run or resume.')
   if (command !== 'run' && (values.parallel || values.budget || values.track)) fail('Set limits and tracking when starting a goal.')
   if (values.track && !['github', 'off'].includes(values.track)) fail('Use --track github or --track off.')
@@ -309,7 +322,7 @@ export function orchestrate([command, ...argv]) {
   } else if (command === 'flow' && ['brief', 'history'].includes(positionals[0])) {
     const current = read(join(dir, file))
     if (!current) fail('No run.')
-    if (values.tokens || positionals.length !== 2) fail('Supply one item ID.')
+    if (values.tokens || values['cached-tokens'] || positionals.length !== 2) fail('Supply one item ID.')
     const item = current.items.find(i => i.id === positionals[1])
     if (!item) fail('Unknown item.')
     if (positionals[0] === 'history') return JSON.stringify({ id: item.id, status: item.status,
@@ -325,7 +338,9 @@ export function orchestrate([command, ...argv]) {
     const dependencies = current.items.filter(i => i.id !== 'plan-review' && item.after.includes(i.id) && !(i.gate && i.phase))
       .map(i => [i.id, i.condition, i.evidence])
     const guidance = projectGuidance(root)
+    const { tier, reason } = recommendTier(item, current)
     return JSON.stringify({ design: current.design, item: brief, dependencies,
+      routing: { tier: item.tierPlacement ?? tier, reason: item.tierPlacement ? 'recorded at reserve' : reason },
       ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
       ...(guidance.projectSkills.length && { projectSkills: guidance.projectSkills }),
       ...(item.gate && phase && { scope: current.items.filter(i => i.phase === phase.id && !i.gate)
