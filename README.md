@@ -11,7 +11,7 @@
 With Node.js 22.20+, npm and Git, run this once for **all current and future projects on your laptop**.
 
 ```sh
-npm install -g github:fossasia/arnstack
+npm install -g arnstack
 arnstack install --global
 ```
 
@@ -21,7 +21,8 @@ Restart your agent session and try `$debug Fix issue #42 and add a regression te
 |---|---|
 | Different settings for one repo | `arnstack init --effort economy` inside that repo |
 | Only selected projects | Skip the global skills install. Run `arnstack setup` in each chosen repo. |
-| One project without a global CLI | `npx --yes github:fossasia/arnstack setup` |
+| One project without a global CLI | `npx --yes arnstack setup` |
+| Update global CLI and skills | `npm install -g arnstack@latest && arnstack install --global` |
 
 [Using multiple projects and updating skills](https://fossasia.github.io/arnstack/quick-start/#use-multiple-projects)
 
@@ -82,4 +83,4 @@ Click an animation to step through it on the docs site.
 | [Prepare or merge](https://fossasia.github.io/arnstack/workflows/#choose-how-far-to-take-a-change) | `$full-stop` leaves the PR open. `$full-send` authorizes merging. |
 | [Switch sessions](https://fossasia.github.io/arnstack/workflows/#switch-sessions-or-providers) | `$handoff Summarize this session for the next agent.` |
 
-[Full guide](https://fossasia.github.io/arnstack/) · [Privacy](https://fossasia.github.io/arnstack/privacy/) · [License](LICENSE) · [Credits](NOTICE.md)
+[Full guide](https://fossasia.github.io/arnstack/) · [npm](https://www.npmjs.com/package/arnstack) · [Releases](https://github.com/fossasia/arnstack/releases) · [Privacy](https://fossasia.github.io/arnstack/privacy/) · [License](LICENSE) · [Credits](NOTICE.md)

@@ -9,7 +9,7 @@ Arnstack adds 24 skills to your coding agent. If you work across several reposit
 Use Node.js 22.20 or newer, npm and Git. Run these commands once from any folder on your laptop.
 
 ```sh
-npm install -g github:fossasia/arnstack
+npm install -g arnstack
 arnstack install --global
 ```
 
@@ -56,12 +56,19 @@ Status needs an existing run. Ask `$orchestrator Resume the current goal.` in th
 Run setup in the current project using npx. This installs project skills without keeping a global CLI. Add `--dry-run` to preview changes.
 
 ```sh
-npx --yes github:fossasia/arnstack setup
+npx --yes arnstack setup
 ```
 
 ### Update your skills
 
-Repeat the npm install command, then repeat the skill install in the same scope. For a global install, update once and restart affected agent sessions. For local copies, repeat setup in each selected project. Preserve any custom changes before replacing matching skills.
+For a global install, update the CLI and reinstall the skills once, then restart affected agent sessions:
+
+```sh
+npm install -g arnstack@latest
+arnstack install --global
+```
+
+For project-only installs, run `arnstack setup` (or `npx --yes arnstack@latest setup`) in each selected project. Preserve any custom changes before replacing matching skills.
 
 ### Ask your agent
 
@@ -78,11 +85,11 @@ Restart the agent session. In T3 Code, select **Restart agent session** and type
 
 See [everyday workflows](#everyday-workflows) for step-by-step diagrams and [commands](#command-reference) for the full CLI.
 
-### Install from a checkout
+### Install from GitHub or a checkout
+
+To install the latest published release, use `arnstack` from [npm](https://www.npmjs.com/package/arnstack) (see [v1.0.0](https://github.com/fossasia/arnstack/releases/tag/v1.0.0) and [GitHub Releases](https://github.com/fossasia/arnstack/releases)). To follow the default branch before a release, run `npm install -g github:fossasia/arnstack`.
 
 For local development, run `npm ci` and `npm link` from the Arnstack checkout. Keep the folder in place while using the link. Then run `arnstack setup` from your target project.
-
-The GitHub install follows the default branch. The [v0.3.1 release](https://github.com/fossasia/arnstack/releases/tag/v0.3.1) contains the original 16 skills and predates project setup and managed runs.
 
 ## Architecture
 
@@ -673,12 +680,12 @@ For a behavioral evaluation, pipe a redacted host trace to the [Orca-derived gra
 echo '{"expectedStarts":1,"events":[{"type":"start","id":"api","attempt":1},{"type":"settled","id":"api","attempt":1}]}' | node skills/orchestrator/scripts/evaluate.mjs
 ```
 
-To refresh a GitHub install, repeat the npm install command and reinstall the skills in the same scope. To update a checkout installation, pull the desired revision, run `npm ci` and repeat the install in the same scope. If you track Arnstack as a project dependency, commit the manifest and lockfile, configure Dependabot for that directory and rerun the installer after upgrades. A one-off `npx` command does not add a dependency.
+To update an npm install, run `npm install -g arnstack@latest` (or use `npx --yes arnstack@latest`) and reinstall the skills in the same scope. To refresh a GitHub install, repeat `npm install -g github:fossasia/arnstack` and reinstall the skills. To update a checkout installation, pull the desired revision, run `npm ci` and repeat the install in the same scope. If you track Arnstack as a project dependency, commit the manifest and lockfile, configure Dependabot for that directory and rerun the installer after upgrades. A one-off `npx` command does not add a dependency.
 
 Edit `docs/guide.md` and the templates in `site/`. Run `npm run docs:build` to generate `_site/` locally. When a change merges into `main`, the [Pages workflow](../.github/workflows/pages.yml) builds the guide, checks links and publishes the generated artifact directly to GitHub Pages.
 
 The animations live in `docs/explainer/`. Each explainer is a scene file (`brd-to-production.js`, `issue-triage.js`) on the shared `engine.js` and `engine.css`. After editing one, record its README animation again with `npm i --no-save playwright-core` and `node site/record.mjs brd-to-production`. The recorder needs Python with Pillow.
 
-For an npm release, update the package version and lockfile, push the matching `v<version>` tag and manually dispatch the [publish workflow](../.github/workflows/publish.yml) on that tag with npm publishing access configured. It tests the package and checks the version before publishing.
+For an npm release, update the package version and lockfile, push the matching `v<version>` tag, create the GitHub Release, and dispatch the [publish workflow](../.github/workflows/publish.yml) on that tag (`gh workflow run publish.yml --ref v<version>`). It tests the package, verifies the version against the tag, and publishes to npm with provenance via GitHub Actions trusted publishing.
 
 [License](../LICENSE) · [Credits and third-party notices](../NOTICE.md) · [Pinned import sources](../test/upstream.json)
