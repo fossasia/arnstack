@@ -134,7 +134,7 @@ function unknownAttempts(run) {
     for (const entry of history) {
       if (!entry.attempt) continue
       const cur = byAttempt.get(entry.attempt) ?? { settled: false, hasHandle: false, hasTokens: false }
-      if (['accepted', 'rejected', 'blocked'].includes(entry.event) || (entry.event === 'failed' && entry.failure === 'exit')) {
+      if (['accept', 'reject', 'block'].includes(entry.event) || (entry.event === 'failed' && entry.failure === 'exit')) {
         cur.settled = true
       }
       if (entry.event === 'running' || entry.handle) cur.hasHandle = true

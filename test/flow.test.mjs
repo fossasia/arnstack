@@ -365,4 +365,7 @@ test('routing tiers, cached tokens and per-tier usage are recorded and reported'
   assert.deepEqual(s.usageByTier.fast, { tokens: 100, cachedTokens: 40, attempts: 1 })
   call('flow start ui beta')
   call('flow reject ui 1 x --cached-tokens 5', null, /--tokens/)
+  call('flow report ui 1 done')
+  call('flow accept ui 1 ok')
+  assert.deepEqual(state().unknownUsage, ['plan-review#1', 'ui#1'])
 })
