@@ -235,7 +235,7 @@ function memory(root, dir, state, args) {
   if (extra.length) throw Error('Unexpected memory arguments.')
   if (action === 'forget' && !option) {
     return update(dir, 'project.json', current => {
-      const { observedAt, revision, ...rest } = current
+      const { observedAt, revision, learned, lessons, ...rest } = current
       return { ...rest, facts: {} }
     })
   }

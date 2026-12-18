@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 /**
@@ -88,7 +88,7 @@ export function summarizeBenchmark(runs) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const payload = JSON.parse(readFileSync(0, 'utf8'))
   const runs = Array.isArray(payload) ? payload : payload?.runs
   const summary = summarizeBenchmark(runs)

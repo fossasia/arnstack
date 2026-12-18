@@ -1,6 +1,6 @@
 // Adapted from Orca's bot-orchestration-eval grading functions (MIT).
 // Input is a redacted host trace for one scenario, never a transcript.
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 export function grade({ events, expectedStarts, stop, allowPublish = false, allowPromotion = false }) {
@@ -41,7 +41,7 @@ export function grade({ events, expectedStarts, stop, allowPublish = false, allo
   return failures
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const failures = grade(JSON.parse(readFileSync(0, 'utf8')))
   console.log(JSON.stringify({ failures }))
   if (failures.length) process.exitCode = 1
