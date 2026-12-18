@@ -9,7 +9,7 @@ Arnstack adds 24 skills to your coding agent. If you work across several reposit
 Use Node.js 22.20 or newer, npm and Git. Run these commands once from any folder on your laptop.
 
 ```sh
-npm install -g github:ArnavBallinCode/arnstack
+npm install -g github:fossasia/arnstack
 arnstack install --global
 ```
 
@@ -54,7 +54,7 @@ Status needs an existing run. Ask `$orchestrator Resume the current goal.` in th
 Run setup in the current project using npx. This installs project skills without keeping a global CLI. Add `--dry-run` to preview changes.
 
 ```sh
-npx --yes github:ArnavBallinCode/arnstack setup
+npx --yes github:fossasia/arnstack setup
 ```
 
 ### Update your skills
@@ -80,7 +80,7 @@ See [everyday workflows](#everyday-workflows) for step-by-step diagrams and [com
 
 For local development, run `npm ci` and `npm link` from the Arnstack checkout. Keep the folder in place while using the link. Then run `arnstack setup` from your target project.
 
-The GitHub install follows the default branch. The [v0.3.1 release](https://github.com/ArnavBallinCode/arnstack/releases/tag/v0.3.1) contains the original 16 skills and predates project setup and managed runs.
+The GitHub install follows the default branch. The [v0.3.1 release](https://github.com/fossasia/arnstack/releases/tag/v0.3.1) contains the original 16 skills and predates project setup and managed runs.
 
 ## Architecture
 
