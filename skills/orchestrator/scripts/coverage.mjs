@@ -27,9 +27,14 @@ function entries(file) {
   })
 }
 
+// Replacing the plan would discard even unattached reservations and their receipts.
+export function canRevise(run, review = run.items.find(i => i.id === 'plan-review')) {
+  return review?.failures && review.status === 'queued' && !run.authors.length &&
+    !run.items.some(i => i.id !== 'plan-review' && i.attempt > 0)
+}
+
 export function scope(run, file) {
-  const review = run.items.find(i => i.id === 'plan-review')
-  if (run.items.length && !(review?.failures && review.status === 'queued' && !run.authors.length))
+  if (run.items.length && !canRevise(run))
     throw Error('Set scope before planning or while revising a rejected plan.')
   for (const [id, criterion] of entries(file)) {
     if (Object.hasOwn(run.requirements, id) && run.requirements[id] !== null && run.requirements[id] !== criterion)

@@ -1,4 +1,4 @@
-import { audit, coverage, flowInput, scope, sourceRequirements } from './coverage.mjs'
+import { audit, canRevise, coverage, flowInput, scope, sourceRequirements } from './coverage.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
@@ -218,7 +218,7 @@ function change(run, root, args, options) {
   }
   if (action === 'revise' && !id) {
     const review = run.items.find(i => i.id === 'plan-review')
-    if (!review?.failures || review.status !== 'queued' || run.authors.length) fail('Revise only a failed plan before implementation.')
+    if (!canRevise(run, review)) fail('Revise only a failed plan before implementation.')
     if (run.items.some(i => i.id !== 'plan-review' && i.decisions?.length)) fail('Reconcile decisions before replacing the plan. Use a new goal.')
     const revised = plan(run, options.file)
     const next = revised.items.find(i => i.id === 'plan-review')
@@ -286,7 +286,7 @@ function change(run, root, args, options) {
   } else if (['running', 'reported'].includes(item.status) && action === 'reject') {
     item.failures = (item.failures ?? 0) + 1
     item.status = item.failures >= 3 ? 'rejected' : 'queued'
-    if (item.id === 'plan-review' && item.status === 'queued' && !run.authors.length) item.needsRevision = true
+    if (item.id === 'plan-review' && canRevise(run, item)) item.needsRevision = true
     item.report = note
     delete item.snapshot
   } else fail('Invalid transition or duplicate report.')
