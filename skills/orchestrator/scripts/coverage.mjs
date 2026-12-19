@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { line } from './dispatch.mjs'
 
 // Source IDs belong to the goal. Never infer the denominator from submitted work.
@@ -7,9 +7,18 @@ export function sourceRequirements(path) {
   return Object.fromEntries(ids.map(id => [id, null]))
 }
 
-function entries() {
-  if (process.stdin.isTTY) throw Error('Pipe a JSON object mapping requirement IDs to evidence or criteria.')
-  const data = JSON.parse(readFileSync(0, 'utf8'))
+export function flowInput(file) {
+  if (file === undefined) {
+    if (process.stdin.isTTY) throw Error('Pipe JSON on stdin or use --file <path>.')
+    return readFileSync(0, 'utf8')
+  }
+  const stat = lstatSync(file)
+  if (!stat.isFile() || stat.size > 4 * 1024 * 1024) throw Error('Use a regular JSON file up to 4 MiB.')
+  return readFileSync(file, 'utf8')
+}
+
+function entries(file) {
+  const data = JSON.parse(flowInput(file))
   if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.keys(data).length)
     throw Error('Expected a nonempty requirement map.')
   return Object.entries(data).map(([id, text]) => {
@@ -18,11 +27,11 @@ function entries() {
   })
 }
 
-export function scope(run) {
+export function scope(run, file) {
   const review = run.items.find(i => i.id === 'plan-review')
   if (run.items.length && !(review?.failures && review.status === 'queued' && !run.authors.length))
     throw Error('Set scope before planning or while revising a rejected plan.')
-  for (const [id, criterion] of entries()) {
+  for (const [id, criterion] of entries(file)) {
     if (Object.hasOwn(run.requirements, id) && run.requirements[id] !== null && run.requirements[id] !== criterion)
       throw Error('Cannot replace an existing goal criterion: ' + id)
     run.requirements[id] = criterion
@@ -40,11 +49,11 @@ export function coverage(run, items) {
   }
 }
 
-export function audit(run) {
+export function audit(run, file) {
   if (!run.items.length || run.items.some(i => i.status !== 'accepted') || run.deliveryEvidence)
     throw Error('Audit the complete, accepted plan before delivery.')
   coverage(run, run.items)
-  const evidence = Object.fromEntries(entries())
+  const evidence = Object.fromEntries(entries(file))
   for (const id of Object.keys(run.requirements)) {
     if (!Object.hasOwn(evidence, id)) throw Error('Missing audit evidence for ' + id)
   }
