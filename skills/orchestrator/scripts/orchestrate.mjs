@@ -411,7 +411,7 @@ export function orchestrate([command, ...argv]) {
   } else if (command === 'flow') {
     run = update(dir, file, current => {
       if (!current) fail('No run. Start with arnstack run BRD.md')
-      if (!['reject', 'block', 'lost', 'failed', 'cancel', 'ship', 'track'].includes(positionals[0])) checkFresh(current, root)
+      if (!['reject', 'block', 'lost', 'failed', 'cancel', 'track'].includes(positionals[0])) checkFresh(current, root)
       change(current, root, positionals, values)
       return current
     })

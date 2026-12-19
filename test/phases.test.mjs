@@ -38,10 +38,10 @@ function fixture(t) {
   }
   const state = () => JSON.parse(call('status --compact'))
   let session = 0
-  const pass = id => {
+  const pass = (id, attempt = 1) => {
     call(`flow start ${id} s${++session}`)
-    call(`flow report ${id} 1 observed`)
-    call(`flow accept ${id} 1 verified`)
+    call(`flow report ${id} ${attempt} observed`)
+    call(`flow accept ${id} ${attempt} verified`)
   }
   return { call, state, pass, cwd }
 }
@@ -89,6 +89,13 @@ test('phases run one at a time, each with its own checks, issue and merged PR', 
   call('flow track checkout https://github.com/o/r/issues/12')
   call('flow ship checkout https://github.com/o/r/pull/2', null, /audit/)
   call('flow audit', { R1: 'storage', R2: 'orders', R3: 'retry' })
+  writeFileSync(join(cwd, 'ui.js'), 'change after audit')
+  call('flow ship checkout https://github.com/o/r/pull/2', null, /checks remain open/)
+  assert.deepEqual(state().next, ['checkout-review', 'checkout-test'])
+  pass('checkout-review', 2)
+  pass('checkout-test', 2)
+  assert.equal(state().phase, 'audit')
+  call('flow audit', { R1: 'storage', R2: 'orders', R3: 'retry rechecked' })
   call('flow ship checkout https://github.com/o/r/pull/2')
   assert.equal(state().phase, 'delivery')
   call('flow finish https://github.com/o/r/issues/10')
@@ -114,7 +121,10 @@ test('default local delivery advances through all phases and audits the entire c
   const { call, state, pass, cwd } = fixture(t)
   call('run --track off')
   call('flow plan', phased)
-  for (const id of ['plan-review', 'schema', 'api', 'data-review', 'data-test']) pass(id)
+  for (const id of ['plan-review', 'schema', 'api', 'data-review']) pass(id)
+  assert.deepEqual(state().next, ['data-test'])
+  call('flow start ui early', null, /waiting/)
+  pass('data-test')
   assert.deepEqual(state().next, ['ui'])
   assert.equal(state().shipped, 0)
   call('flow ship data fake', null, /Local/)
