@@ -4,13 +4,16 @@ Use phases for a BRD or any goal that cannot land as one reviewable PR. Signs: m
 
 ## Design the phases
 
-- Each phase is one mergeable increment. It leaves the default branch working, passes its own review and test, and ships as one PR.
+- Each phase is one mergeable increment. It leaves the default branch working, passes its own review and test, and can ship as one PR.
 - Order phases by dependency. Foundations first, for example storage, then API, then UI. Put risky or blocking decisions in the earliest phase that needs them.
 - Keep two to six items per phase. Split a larger phase. Merge a phase with one trivial item into its neighbour.
 - Give each phase a short title and goal the user can read in an issue list.
 - Map every requirement ID to exactly one phase. Later phases can extend earlier work but never silently redo it.
 
 ```sh
+arnstack flow scope <<'JSON'
+{"BRD 2.1":"Orders persist exactly once on retry","BRD 2.2":"Checkout retries succeed"}
+JSON
 arnstack flow plan <<'JSON'
 {"design":"Idempotent orders, then the checkout screen.","phases":[
  {"id":"data","title":"Order storage and API","items":[
@@ -22,7 +25,7 @@ arnstack flow plan <<'JSON'
 JSON
 ```
 
-The CLI adds one plan review for the whole goal and a `<phase>-review` and `<phase>-test` check per phase. A phase's items stay queued until every earlier phase has shipped. Sub-agents in the same phase work in parallel within the slot limit. The last phase's checks also cover integration with every earlier phase.
+The CLI adds one plan review for the whole goal and a `<phase>-review` and `<phase>-test` check per phase. In default local mode the next phase opens immediately after both checks pass. Keep working in the same checkout. In `--delivery pr` mode each merge unlocks the next phase. Sub-agents in the same phase work in parallel within the slot limit. The last phase's checks also cover integration with every earlier phase.
 
 ## Track the phases on GitHub
 
@@ -38,10 +41,10 @@ When tracking is on:
 2. Record each URL: `flow track epic <URL>` and `flow track <phase> <URL>`. Status lists any missing links. Look up existing issues before retrying a failed write so a resume creates no duplicates.
 3. Link each created issue to the workspace when the host offers it.
 
-## Ship one phase at a time
+## Ship one phase at a time with `--delivery pr`
 
 1. Run the phase's items through dispatch and acceptance as usual. When status shows `ship`, all of that phase's items and checks are accepted.
-2. Deliver the phase as one PR with the user's workflow: [full-stop](../../full-stop/SKILL.md) leaves the merge to the user, [full-send](../../full-send/SKILL.md) merges after its own review. With no delivery workflow, hand back the local diff and stop. The PR body says `Part of <epic>` and `Closes <phase issue>`. Use [file-pr](../../file-pr/SKILL.md) for the branch and body.
+2. Deliver the phase as one PR with the user's workflow: [full-stop](../../full-stop/SKILL.md) leaves the merge to the user, [full-send](../../full-send/SKILL.md) merges after its own review. Before the last phase ships, complete the whole-goal `flow audit`. The PR body says `Part of <epic>` and `Closes <phase issue>`. Use [file-pr](../../file-pr/SKILL.md) for the branch and body.
 3. Wait for the merge with the host's PR watch. No polling. A PR still waiting on a human merge keeps the next phase queued.
 4. Right after the merge, and before pulling or switching branches, record it: `flow ship <phase> <merged PR URL>`. This unlocks the next phase. Shipped work is history: later checkout changes do not reopen it, and a defect found later goes into the next phase or a new goal.
 5. Update the records using the [reconcile-epic update rules](../../reconcile-epic/SKILL.md#update-the-records). Comment on the phase issue with the PR link and evidence. Update the epic's progress section in place with the shipped count and the next phase. Skip unchanged records.

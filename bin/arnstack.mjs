@@ -13,9 +13,11 @@ if (args[0] === 'install') args.shift()
 if (args.includes('--help') || args.includes('-h')) {
   console.log(`arnstack setup [directory] [--agent name] [--prefix str]
                [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]
-arnstack run [file]  (defaults to BRD.md)
-             [--goal name] [--parallel N] [--budget tokens] [--host program]
+arnstack run [file|-]  (defaults to BRD.md, - reads a private brief from stdin)
+             [--goal name] [--delivery local|pr] [--parallel N] [--budget tokens] [--host program]
 arnstack status | resume [--goal name] [--compact | --json]
+arnstack flow scope|audit  (pipe JSON keyed by requirement ID)
+arnstack flow gap <item-id> <requirement-id> "<condition>"
 arnstack flow plan|revise|brief|history|report|accept|reject|block|reopen|budget|finish
 arnstack flow reserve <id> [--provider name] [--model name] [--workspace label]
 arnstack flow start <id> <handle> | attach <id> <attempt> <handle>

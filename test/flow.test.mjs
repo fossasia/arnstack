@@ -10,14 +10,14 @@ const spec = { design: 'Keep order IDs stable', items: [
   { id: 'api', requirement: 'R1', condition: 'One order per key' },
   { id: 'ui', mode: 'design', requirement: 'R2', condition: 'Retry on error', after: ['api'] },
 ] }
-function fixture(t) {
+function fixture(t, brief = '# Order form\nR1 one order. R2 retry. Confidential fixture.') {
   const temp = mkdtempSync(join(tmpdir(), 'arn-flow-'))
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const cwd = join(temp, 'new project')
   mkdirSync(cwd)
   const env = { PATH: process.env.PATH, HOME: temp, DISABLE_TELEMETRY: '1', CI: '1' }
   const write = (file, text) => writeFileSync(join(cwd, file), text)
-  write('brief.md', '# Order form\nR1 one order. R2 retry. Confidential fixture.')
+  write('brief.md', brief)
   const call = (command, input, error) => {
     const result = spawnSync(process.execPath, [cli, ...command.split(' ')], {
       cwd, env, input: input && JSON.stringify(input), encoding: 'utf8', timeout: 10000,
@@ -64,6 +64,10 @@ test('BRD through handoff with real Git, recovery, independent checks and stale 
   pass('review', 'c')
   call('flow start test c', null, /independent/)
   pass('test', 'd')
+  assert.equal(state().phase, 'audit')
+  call('flow finish premature', null, /audit/)
+  call('flow audit', { R1: 'orders' }, /R2/)
+  call('flow audit', { R1: 'orders', R2: 'retry' })
   assert.equal(state().phase, 'delivery')
   write('checkout.js', 'new behavior')
   assert.deepEqual(state().next, ['review', 'test'])
@@ -74,6 +78,8 @@ test('BRD through handoff with real Git, recovery, independent checks and stale 
   assert.deepEqual(state().next, ['review', 'test'])
   pass('review', 'g', 3)
   pass('test', 'h', 3)
+  assert.equal(state().audit, undefined)
+  call('flow audit', { R1: 'orders', R2: 'retry' })
   call('flow finish local-handoff')
   assert.equal(state().phase, 'delivered')
   const store = join(temp, '.arnstack/projects')
@@ -93,10 +99,11 @@ test('managed briefs cover existing consumers, side effects and UI consistency',
 })
 
 test('budget, retry limit, dependency validation and stale attempts', t => {
-  const { call, state } = fixture(t)
+  const { call, state, pass } = fixture(t, 'R1 one order.')
   call('run brief.md --budget 100')
   call('flow plan', { ...spec, items: spec.items.slice(1) }, /Dependencies/)
   call('flow plan', { ...spec, items: spec.items.slice(0,1) })
+  pass('plan-review', 'planner')
   call('flow start api alpha')
   call('flow reject api 1 failure --tokens 100')
   assert.equal(state().paused, true)
@@ -126,7 +133,7 @@ test('Guide export plan schedules six assignments in four rounds with two slots'
   const { call, write } = fixture(t)
   const readme = readFileSync('docs/guide.md', 'utf8')
   const [, start, submit, input] = readme.match(/^(arnstack run BRD\.md --goal orders .+)\n(arnstack flow plan --goal orders) <<'JSON'\n([^]*?)\nJSON$/m)
-  const expected = readme.match(/^orders · (work|delivery) · .+$/gm)
+  const expected = readme.match(/^orders · (work|audit|delivery) · .+$/gm)
   write('BRD.md', 'R1 filtered orders. R2 retry. R3 integration.')
   call(start.slice('arnstack '.length))
   call(submit.slice('arnstack '.length), JSON.parse(input))
@@ -141,14 +148,17 @@ test('Guide export plan schedules six assignments in four rounds with two slots'
     }
   }
   actual.push(status())
+  call('flow audit --goal orders', { R1: 'api', R2: 'ui', R3: 'combined' })
+  actual.push(status())
   assert.deepEqual(actual, expected)
   assert.match(call('flow finish local-handoff --goal orders'), /delivered/)
 })
 
 test('uncertain launch survives resume, holds its slot and reconnects only to its owner', t => {
-  const { call, state } = fixture(t)
+  const { call, state, pass } = fixture(t, 'R1 one order.')
   call('run brief.md --parallel 1')
   call('flow plan', { ...spec, items: spec.items.slice(0, 1) })
+  pass('plan-review', 'planner')
   const start = JSON.parse(call('flow reserve api --provider codex --workspace isolated --model demo --compact'))
   assert.ok(start.active[0].request)
   assert.equal(start.items, undefined)
@@ -172,24 +182,25 @@ test('uncertain launch survives resume, holds its slot and reconnects only to it
 })
 
 test('launch breaker survives resume and does not spend the implementation retry allowance', t => {
-  const { call, state } = fixture(t)
+  const { call, state, pass } = fixture(t, 'R1 one order.')
   call('run brief.md')
   call('flow plan', { ...spec, items: spec.items.slice(0,1) })
+  pass('plan-review', 'planner')
   for (const n of [1, 2, 3]) {
     call('flow reserve api')
     call('flow failed api ' + n + ' unavailable --tokens 5')
     call('flow reserve api', null, /waiting/)
     if (n < 3) call('flow retry api ' + n + ' repaired')
   }
-  assert.equal(state().items[0].status, 'halted')
+  assert.equal(state().items.find(i => i.id === 'api').status, 'halted')
   call('flow retry api 3 retry', null, /Invalid/)
   call('flow reset api 3 user-approved')
   call('flow reserve api')
   call('flow attach api 3 stale', null, /Stale/)
   call('flow attach api 4 live')
   call('flow reject api 4 broken')
-  assert.equal(state().items[0].failures, 1)
-  assert.equal(state().items[0].launchFailures, 0)
+  assert.equal(state().items.find(i => i.id === 'api').failures, 1)
+  assert.equal(state().items.find(i => i.id === 'api').launchFailures, 0)
   assert.equal(state().used, 15)
 })
 
@@ -253,7 +264,7 @@ test('scoped delegation shares slots, decisions, cancellation and usage with the
 })
 
 test('single-slot lead hands off scope and a changed checkout cannot inherit reserved checks', t => {
-  const { call, state, pass, write } = fixture(t)
+  const { call, state, pass, write } = fixture(t, 'R1 one order.')
   call('run brief.md --parallel 1')
   call('flow plan', { ...spec, items: [
     { id: 'lead', mode: 'team-lead', requirement: 'R1', condition: 'Specify API' },
@@ -278,9 +289,10 @@ test('single-slot lead hands off scope and a changed checkout cannot inherit res
 })
 
 test('recovery history is readable after BRD drift but new work stays blocked', t => {
-  const { call, write } = fixture(t)
+  const { call, write, pass } = fixture(t, 'R1 one order.')
   call('run brief.md')
   call('flow plan', { ...spec, items: spec.items.slice(0, 1) })
+  pass('plan-review', 'planner')
   call('flow reserve api')
   write('brief.md', 'new requirement')
   call('flow lost api 1 timeout')
@@ -293,10 +305,11 @@ test('recovery history is readable after BRD drift but new work stays blocked', 
 })
 
 test('a simulated host crash after reservation cannot start a duplicate on resume', t => {
-  const { call, state, temp } = fixture(t)
+  const { call, state, temp, pass } = fixture(t, 'R1 one order.')
   const host = join(temp, 'host.cjs')
   call('run brief.md')
   call('flow plan', { ...spec, items: spec.items.slice(0, 1) })
+  pass('plan-review', 'planner')
   writeFileSync(host, `#!/usr/bin/env node
 const { execFileSync } = require('node:child_process')
 const run = (...args) => JSON.parse(execFileSync(process.execPath,
@@ -400,4 +413,63 @@ test('role map sets tier, model and reasoning, is validated, and escalation stil
   call('flow plan --goal two', spec)
   assert.equal(JSON.parse(call('flow brief test --goal two')).routing.tier, 'fast')
   assert.equal(JSON.parse(call('flow brief api --goal two')).routing.tier, 'inherit')
+})
+
+test('coverage comes from the original goal, including omitted work on revision', t => {
+  const { call, state } = fixture(t)
+  call('run brief.md')
+  const pilot = { ...spec, items: spec.items.slice(0, 1) }
+  call('flow plan', pilot, /Uncovered requirements: R2/)
+  assert.equal(state().items.length, 0)
+  call('flow plan', spec)
+  const brief = JSON.parse(call('flow brief plan-review'))
+  assert.ok(brief.source.endsWith('brief.md'))
+  assert.deepEqual(Object.keys(brief.requirements), ['R1', 'R2'])
+  call('flow start plan-review independent')
+  call('flow reject plan-review 1 incomplete')
+  assert.equal(state().phase, 'revise')
+  assert.deepEqual(state().next, [])
+  call('flow start plan-review skipped', null, /waiting/)
+  call('flow revise', pilot, /Uncovered requirements: R2/)
+  call('flow revise', spec)
+  assert.deepEqual(state().next, ['plan-review'])
+})
+
+test('pasted goals persist privately and need criteria before a one-item plan', t => {
+  const { call, state, cwd } = fixture(t)
+  call('run -', 'Implement local discovery')
+  assert.ok(!state().brd.startsWith(cwd))
+  assert.match(readFileSync(state().brd, 'utf8'), /local discovery/)
+  assert.ok(!call('resume --compact').includes('local discovery'))
+  const pilot = { ...spec, items: spec.items.slice(0, 1) }
+  call('flow plan', pilot, /flow scope/)
+  call('flow scope', { R1: 'Local discovery' })
+  call('flow scope', { R1: 'Weakened' }, /replace/)
+  call('flow plan', pilot)
+  assert.deepEqual(state().next, ['plan-review'])
+  call('flow scope', { R2: 'Change' }, /before planning/)
+})
+
+test('a missing outcome discovered at audit triggers another reviewed round', t => {
+  const { call, pass, state } = fixture(t, 'R1 local catalogue and remote access')
+  call('run brief.md')
+  call('flow plan', { ...spec, items: spec.items.slice(0, 1) })
+  pass('plan-review', 'planner')
+  pass('api', 'author')
+  pass('review', 'reviewer')
+  pass('test', 'tester')
+  call('flow audit', { R1: 'local verified' })
+  call('flow gap remote R2 remote-access')
+  assert.deepEqual(state().next, ['remote-review'])
+  assert.equal(state().audit, undefined)
+  call('flow finish partial', null, /open/)
+  pass('remote-review', 'fresh-planner')
+  pass('remote', 'second-author')
+  assert.deepEqual(state().next, ['review', 'test'])
+  pass('review', 'fresh-reviewer', 2)
+  pass('test', 'fresh-tester', 2)
+  call('flow audit', { R1: 'local' }, /R2/)
+  call('flow audit', { R1: 'local', R2: 'remote integration' })
+  call('flow finish complete')
+  assert.equal(state().phase, 'delivered')
 })

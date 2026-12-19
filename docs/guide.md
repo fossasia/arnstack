@@ -238,8 +238,11 @@ orders · work · 0/6 · next plan-review
 orders · work · 1/6 · next api, ui
 orders · work · 3/6 · next integrate
 orders · work · 4/6 · next review, test
+orders · audit · 6/6 · compare original goal and record evidence with flow audit
 orders · delivery · 6/6 · verify delivery and record handoff
 ```
+
+At audit, compare the checkout with the original brief. Pipe a JSON object of evidence keyed by R1, R2 and R3 to `arnstack flow audit --goal orders`. Record any missing outcome with `flow gap` and complete the additional work first.
 
 Use `arnstack flow brief ui --goal orders` to retrieve only the UI assignment and its prerequisites. See [agent commands](#context-and-token-use) for reporting results and retries.
 
@@ -247,7 +250,7 @@ Use `arnstack flow brief ui --goal orders` to retrieve only the UI assignment an
 
 ### Ship a large BRD phase by phase
 
-A BRD that spans several subsystems or can't merge as one reviewable PR runs in phases. Ask for it in chat:
+A BRD that spans several subsystems or can't merge as one reviewable PR runs in phases. By default, verified phases advance locally in one checkout. For separate merged PRs use `--delivery pr`. The following example uses that mode.
 
 ```text
 $orchestrator Implement BRD.md in phases. Track it on GitHub and use $full-stop for each phase PR.
@@ -262,9 +265,9 @@ $orchestrator Implement BRD.md in phases. Track it on GitHub and use $full-stop 
 5. **Next phase.** The next phase starts from the updated default branch. The last phase's checks also cover integration with earlier phases. After the last phase ships, the parent finishes the goal.
 
 ```text
-shop · work · 1/8 · phase data (0/2 shipped) · next schema
-shop · ship · 5/8 · phase data (0/2 shipped) · deliver data as one PR, then flow ship data <merged PR URL>
-shop · work · 5/8 · phase checkout (1/2 shipped) · next ui
+shop · work · 1/8 · phase data (0/2 complete) · next schema
+shop · ship · 5/8 · phase data (0/2 complete) · deliver data as one PR, then flow ship data <merged PR URL>
+shop · work · 5/8 · phase checkout (1/2 complete) · next ui
 shop · delivery · 8/8 · verify delivery and record handoff
 ```
 
@@ -313,7 +316,7 @@ Show which PRs reached main, which need changes and what to do next.
 | How many slots? | Economy allows 1, Balanced 2 and Thorough 4. Override with `--parallel 1` through `--parallel 12` when starting a run. These are ceilings per goal. |
 | What can reduce that number? | Available host sessions, permissions, overlapping edits and reported token usage. Once the configured budget is reached, the CLI pauses new starts. |
 
-For example, with a cap of four, two running assignments and one report awaiting acceptance, only **one** slot is free. Even that slot stays idle when no dependency is satisfied. The CLI lists ready IDs. The parent reserves slots before launch and registers host handles afterward. For a managed run with one implementation item, expect three assignments including final review and test. With two or more implementation items, add plan review as well. Retries can require more sessions.
+For example, with a cap of four, two running assignments and one report awaiting acceptance, only **one** slot is free. Even that slot stays idle when no dependency is satisfied. The CLI lists ready IDs. The parent reserves slots before launch and registers host handles afterward. A managed run with one implementation item has four assignments including plan review, final review and test. Retries can require more sessions.
 
 The [assignment guide](../skills/orchestrator/references/assignment.md) adapts Kiro Crew's [issue triage](https://github.com/kirodotdev/KiroCrew/blob/744a5d68bf75f8a4e5f2ab7f3f7e2b6fc5a035b9/src/kiro_crew/builtin_skills/goal-conductor/references/work-items.md) and [capacity guidance](https://github.com/kirodotdev/KiroCrew/blob/744a5d68bf75f8a4e5f2ab7f3f7e2b6fc5a035b9/src/kiro_crew/builtin_skills/goal-conductor/references/round-0.md). Crew can query its own runtime for capacity. Arnstack relies on the host for availability and the CLI for the configured cap.
 
@@ -328,7 +331,7 @@ For example, a new export retry should use the dashboard’s existing error and 
 | Request or stage | Who checks it | What the result means |
 |---|---|---|
 | Direct `$review` | The current session | A report of findings. Ask for a separate session if you need independence from the author. |
-| Managed plan with multiple items | A fresh sub-agent using `review` | Checks requirements, assumptions and dependencies before implementation. A rejected plan can be revised before coding starts. |
+| Every managed plan | A fresh sub-agent using `review` | Checks requirements, assumptions and dependencies before implementation. A rejected plan can be revised before coding starts. |
 | Managed final review and test | Distinct sub-agents using `review` and `test` | One inspects the diff. The other exercises behavior. Neither edits product code. Both are required even for one implementation item. |
 | Parent acceptance | The orchestrator using `verify` and relevant host checks | Checks the reported evidence against the original condition. A report alone does not pass. |
 | `$agy-loop`, `$full-stop` or `$full-send` | Gemini through Antigravity | A separate review workflow. The parent verifies findings, fixes confirmed issues and asks a fresh reviewer to recheck the current diff, up to three rounds by default. |
@@ -475,11 +478,11 @@ A launcher takes no arguments and returns after its turn. If your agent requires
 
 **What happens during a run**
 
-1. **Plan.** The parent maps each requirement to an observable condition and lists prerequisites first. A multi-item plan gets a separate plan review before implementation.
+1. **Plan.** The parent maps each requirement to an observable condition and lists prerequisites first. Every plan gets a separate plan review before implementation.
 2. **Work.** Independent items can run in parallel. A dependent item waits for its prerequisites. Each assignment has a session handle and an attempt number. A report waits for the parent's verification.
 3. **Review and test.** Both checks run against the integrated result, even for a one-item managed goal. The CLI requires separate handles from the authors and each other. The host and parent must confirm the sessions are actually independent.
-4. **Phases.** A phased plan runs one phase at a time. Each phase has its own review and test and ships as one PR before the next phase opens.
-5. **Delivery.** Once every item is accepted, the parent hands back the local result or follows the authorized delivery workflow. It records the outcome with `flow finish`. In private mode this also refreshes project facts.
+4. **Phases.** A phased plan runs one phase at a time. Each phase has its own review and test and advances locally after verification. PR mode requires a merge before the next phase opens.
+5. **Delivery.** After a whole-goal evidence audit, the parent hands back the local result or follows the authorized delivery workflow. It records the outcome with `flow finish`. In private mode this also refreshes project facts.
 
 If a check fails, the parent records evidence and can reassign the item. Three failed attempts reject it. A blocked item waits for its dependency or decision. Changes to the integrated checkout can invalidate final review and testing. If the source document changes, reconcile outstanding assignments before starting a new goal.
 
@@ -573,8 +576,11 @@ The initial plan accepts 1–100 implementation items. Each needs a unique ID, r
 
 | Command after `arnstack flow` | Effect |
 |---|---|
+| `scope` | Pipe a JSON object mapping each original requirement ID to its completion criterion. Required for briefs without recognized IDs. |
+| `gap <item> <requirement> "<condition>"` | Schedule missing work and repeat final checks before delivery. |
+| `audit` | Pipe verified evidence for every requirement as a JSON object keyed by ID. |
 | `plan` | Read a design and ordered items as JSON from standard input. |
-| `revise` | Submit a corrected multi-item plan after a failed plan review and before implementation begins. |
+| `revise` | Submit a corrected plan after a failed plan review and before implementation begins. |
 | `brief <id>` | Return the design, one assignment and its implementation dependencies. |
 | `reserve <id>` | Allocate a request ID and slot. Optional labels are `--provider`, `--model` and `--workspace`. |
 | `attach <id> <attempt> <handle>` | Bind the returned session to a reservation or recover the original session. |

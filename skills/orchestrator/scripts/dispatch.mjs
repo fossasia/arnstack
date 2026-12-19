@@ -6,10 +6,10 @@ import { REASONING, TIERS } from './routing.mjs'
 const DISPATCH_CIRCUIT_BREAK_FAILURES = 3
 export const active = item => ['launching', 'unknown', 'running', 'reported'].includes(item.status)
 export const pending = item => (item.decisions ?? []).filter(d => !d.answer)
-// A phase opens only after every earlier phase has shipped.
-const opened = (run, item) => !item.phase ||
+// Local phases depend directly on the preceding review and test.
+const opened = (run, item) => !item.phase || run.delivery === 'local' ||
   run.phases.slice(0, run.phases.findIndex(p => p.id === item.phase)).every(p => p.status === 'shipped')
-export const ready = (run, item) => item.status === 'queued' && !pending(item).length && opened(run, item) &&
+export const ready = (run, item) => item.status === 'queued' && !item.needsRevision && !pending(item).length && opened(run, item) &&
   item.after.every(id => run.items.some(other => other.id === id && other.status === 'accepted')) &&
   (!item.lead || run.items.some(lead => lead.id === item.lead && (lead.status === 'accepted' ||
     (lead.status === 'running' && lead.delegation && !pending(lead).length))))
@@ -159,17 +159,20 @@ export function compact(run) {
   const blocked = run.items.filter(i => ['blocked', 'rejected', 'failed', 'halted', 'cancelled'].includes(i.status))
   const recommendations = { failed: 'check cause before retry', halted: 'request restart authorization',
     cancelled: 'leave stopped', rejected: 'report unmet condition', blocked: 'resolve blocker before reopening' }
-  const current = run.phases?.find(p => p.status !== 'shipped')
   const accepted = items => items.every(i => i.status === 'accepted')
+  const complete = p => run.delivery === 'local' ? accepted(run.items.filter(i => i.phase === p.id)) : p.status === 'shipped'
+  const current = run.phases?.find(p => !complete(p))
   const missing = run.track === 'github' && [...(run.epic ? [] : ['epic']),
     ...(run.phases ?? []).filter(p => !p.issue).map(p => p.id)]
   const trackedUsage = !!(run.budget || run.used > 0 || (run.cachedUsed ?? 0) > 0)
   const unknownUsage = trackedUsage ? unknownAttempts(run) : []
   return {
     goal: run.goal, phase: run.deliveryEvidence ? 'delivered' : !run.items.length ? 'plan' :
+      run.items.some(i => i.needsRevision) ? 'revise' :
+      accepted(run.items) && !run.audit ? 'audit' :
       current && accepted(run.items.filter(i => i.phase === current.id)) ? 'ship' :
       accepted(run.items) && !current ? 'delivery' : 'work',
-    ...(run.phases && { current: current?.id, shipped: run.phases.filter(p => p.status === 'shipped').length, phases: run.phases.length }),
+    ...(run.phases && { current: current?.id, completed: run.phases.filter(complete).length, shipped: run.phases.filter(p => p.status === 'shipped').length, phases: run.phases.length }),
     ...(run.phases && run.track === 'ask' && { track: 'ask' }),
     ...(missing?.length && { track: missing }),
     accepted: run.items.filter(i => i.status === 'accepted').length, total: run.items.length,

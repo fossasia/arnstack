@@ -50,7 +50,8 @@ test('benchmark script summarizes a real delivered run and fails on missing usag
     call(['flow', 'report', id, '1', 'observed', ...(tokens ? ['--tokens', tokens] : [])])
     call(['flow', 'accept', id, '1', 'verified'])
   }
-  step('a', 'h1', '400'); step('review', 'h2', '200'); step('test', 'h3')
+  step('plan-review', 'hp', '100'); step('a', 'h1', '300'); step('review', 'h2', '200'); step('test', 'h3')
+  call(['flow', 'audit'], JSON.stringify({ R1: 'checked' }))
   call(['flow', 'finish', 'done'])
   const run = JSON.parse(call(['resume', '--json']))
   const bench = (runs) => spawnSync(process.execPath, [script], { input: JSON.stringify(runs), encoding: 'utf8' })
