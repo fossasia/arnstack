@@ -32,8 +32,10 @@ Only assume this autonomy when the user explicitly says "full send".
    similar screen and verify reuse of established controls, tokens and
    interactions. Delete temporary repro tests unless they clear the repo's
    testing bar.
-3. **Get feedback:** Use the `agy-loop` skill to verify changes.
-4. **Open the PR:** Rebase onto the latest default branch and open a real PR
+3. **Get feedback:** Rebase onto the latest target branch, rerun affected
+   checks and use `agy-loop` to verify changes.
+4. **Open the PR:** Use `file-pr`, including its free CodeRabbit check,
+   and open a real PR
    (not a draft) with a short problem/fix summary, a Verification note
    (`Tests kept: none` is fine), and your model/harness blurb. Attach
    screenshots when they help and you have a way to upload them.

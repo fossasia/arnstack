@@ -38,7 +38,7 @@ Restart your agent session and try `$debug Fix issue #42 and add a regression te
 | [test](skills/test/SKILL.md) | Exercise behavior independently or write regression tests when assigned. |
 | [review](skills/review/SKILL.md) | Check assumptions, plans and diffs for concrete defects. |
 | [verify](skills/verify/SKILL.md) | Match completion claims to fresh evidence. |
-| [file-pr](skills/file-pr/SKILL.md) | Check the branch and open a concise PR. |
+| [file-pr](skills/file-pr/SKILL.md) | Check the branch, run CodeRabbit when free quota is confirmed and open a concise PR. |
 | [babysit-pr](skills/babysit-pr/SKILL.md) | Watch continuous integration (CI) and review feedback until handoff. |
 | [full-stop](skills/full-stop/SKILL.md) | Prepare a reviewed PR for a human merge. |
 | [full-send](skills/full-send/SKILL.md) | Carry an explicitly authorized change through merge. |
