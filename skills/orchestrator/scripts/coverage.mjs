@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from 'node:fs'
-import { line } from './dispatch.mjs'
+import { hasDownstreamAttempts, line } from './dispatch.mjs'
 
 // Source IDs belong to the goal. Never infer the denominator from submitted work.
 export function sourceRequirements(path) {
@@ -29,8 +29,7 @@ function entries(file) {
 
 // Replacing the plan would discard even unattached reservations and their receipts.
 export function canRevise(run, review = run.items.find(i => i.id === 'plan-review')) {
-  return review?.failures && review.status === 'queued' && !run.authors.length &&
-    !run.items.some(i => i.id !== 'plan-review' && i.attempt > 0)
+  return review?.failures && review.status === 'queued' && !run.authors.length && !hasDownstreamAttempts(run)
 }
 
 export function scope(run, file) {

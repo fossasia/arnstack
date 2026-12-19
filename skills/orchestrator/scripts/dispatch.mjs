@@ -6,10 +6,13 @@ import { REASONING, TIERS } from './routing.mjs'
 const DISPATCH_CIRCUIT_BREAK_FAILURES = 3
 export const active = item => ['launching', 'unknown', 'running', 'reported'].includes(item.status)
 export const pending = item => (item.decisions ?? []).filter(d => !d.answer)
+export const hasDownstreamAttempts = run => run.items.some(i => i.id !== 'plan-review' && i.attempt > 0)
+// Older runs could mark a reopened plan for replacement after an unattached launch.
+const needsRevision = (run, item) => item.needsRevision && !hasDownstreamAttempts(run)
 // Local phases depend directly on the preceding review and test.
 const opened = (run, item) => !item.phase || run.delivery === 'local' ||
   run.phases.slice(0, run.phases.findIndex(p => p.id === item.phase)).every(p => p.status === 'shipped')
-export const ready = (run, item) => item.status === 'queued' && !item.needsRevision && !pending(item).length && opened(run, item) &&
+export const ready = (run, item) => item.status === 'queued' && !needsRevision(run, item) && !pending(item).length && opened(run, item) &&
   item.after.every(id => run.items.some(other => other.id === id && other.status === 'accepted')) &&
   (!item.lead || run.items.some(lead => lead.id === item.lead && (lead.status === 'accepted' ||
     (lead.status === 'running' && lead.delegation && !pending(lead).length))))
@@ -200,7 +203,7 @@ export function compact(run) {
   const unknownUsage = trackedUsage ? unknownAttempts(run) : []
   return {
     goal: run.goal, phase: run.deliveryEvidence ? 'delivered' : !run.items.length ? 'plan' :
-      run.items.some(i => i.needsRevision) ? 'revise' :
+      run.items.some(i => needsRevision(run, i)) ? 'revise' :
       accepted(run.items) && !run.audit ? 'audit' :
       current && accepted(run.items.filter(i => i.phase === current.id)) ? 'ship' :
       accepted(run.items) && !current ? 'delivery' : 'work',
