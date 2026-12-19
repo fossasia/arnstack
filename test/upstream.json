@@ -114,7 +114,7 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "LICENSE",
       "file": "licenses/orca.txt",
       "sha256": "ff1b611f80580d49f4b97e93a97b24eb050b0671b26b8afe16341fab699112f3",
@@ -122,23 +122,23 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration.md",
       "file": "skills/orchestrator/references/orca.md",
-      "sha256": "20bb631a76a1d1a9d7a721cf6ffbb7093523c8fee7a7f1d7b83b1ff5c596f576",
+      "sha256": "74aaa028f63a632ddce895b30eb1a1dc1914c99798f488c66d11365124ce6306",
       "modified": true
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration.md",
       "file": "skills/orchestrator/references/dispatch.md",
-      "sha256": "20bb631a76a1d1a9d7a721cf6ffbb7093523c8fee7a7f1d7b83b1ff5c596f576",
+      "sha256": "74aaa028f63a632ddce895b30eb1a1dc1914c99798f488c66d11365124ce6306",
       "modified": true
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/coordinator-loop.md",
       "file": "skills/orchestrator/references/dispatch.md",
       "sha256": "e02f9933ebc2fd54b28eae81b78ceb3c2df82e65b68182032ecb45120c3a850d",
@@ -146,7 +146,7 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/recovery-and-cleanup.md",
       "file": "skills/orchestrator/references/dispatch.md",
       "sha256": "69478953b972b80d68b90482ae1522f6873de8bfa2abc61e007dedf431d04d9d",
@@ -154,23 +154,47 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/worker-teardown.md",
       "file": "skills/orchestrator/references/dispatch.md",
-      "sha256": "f84f13e9e03678f3eed59977a4fd0367f02a5ab25df2963c2897f3e1ffa8d594",
+      "sha256": "71e3b4ab261e45fb2e641c3473f5cfb2b96d8462a28aa179f65aa6d4114eb3d7",
       "modified": true
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/placement-and-remote.md",
       "file": "skills/orchestrator/references/orca.md",
-      "sha256": "89afa729f21a34e4d38b01ac8e9fae6cd3fa47423e0934e5249ab51c56600211",
+      "sha256": "6a07753713c83a57d5567174c41a4eb89fddbba3b073e06ca0a8468d3775be06",
       "modified": true
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
+      "source": "src/cli/skills/guides/orchestration/references/worker-teardown.md",
+      "file": "skills/orchestrator/references/orca.md",
+      "sha256": "71e3b4ab261e45fb2e641c3473f5cfb2b96d8462a28aa179f65aa6d4114eb3d7",
+      "modified": true
+    },
+    {
+      "repository": "https://github.com/stablyai/orca",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
+      "source": "src/cli/skills/guides/orchestration/references/recovery-and-cleanup.md",
+      "file": "skills/orchestrator/references/orca.md",
+      "sha256": "69478953b972b80d68b90482ae1522f6873de8bfa2abc61e007dedf431d04d9d",
+      "modified": true
+    },
+    {
+      "repository": "https://github.com/stablyai/orca",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
+      "source": "src/cli/skills/guides/orchestration/references/parallel-start.md",
+      "file": "skills/orchestrator/references/orca.md",
+      "sha256": "3a1c6336fd4d9c23de8caa1f8a85acb52b84bc9e65723ec69cdbc06d6a02bce8",
+      "modified": true
+    },
+    {
+      "repository": "https://github.com/stablyai/orca",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/main/runtime/orchestration/db/dispatch-context/dispatch-circuit-breaker.ts",
       "file": "skills/orchestrator/scripts/dispatch.mjs",
       "sha256": "96d84d43edf34bc1227465b691f3d97b0a49ccb6cce8f001d7420499152738d2",
@@ -178,7 +202,7 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/main/runtime/orchestration/db/decision-gates/decision-gate-resolution.test.ts",
       "file": "skills/orchestrator/scripts/dispatch.mjs",
       "sha256": "76ea0888a1d3e203ec30d27c50ccc37acb735359dcd0d43f9cec1221ce39378c",
@@ -186,7 +210,7 @@
     },
     {
       "repository": "https://github.com/stablyai/orca",
-      "revision": "8eb143f9c211dd2ddb4e953af935ce9865e965db",
+      "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/bot-orchestration-eval/bot-orchestration-eval-grading.ts",
       "file": "skills/orchestrator/scripts/evaluate.mjs",
       "sha256": "7a941356ac85d311ba4c4da2a93299dd109ed65d18d605f03c5a0ebca3362eba",

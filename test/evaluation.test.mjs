@@ -41,3 +41,45 @@ test('evaluate CLI runs when invoked through a symlink', t => {
   assert.equal(res.status, 0, res.stderr)
   assert.deepEqual(JSON.parse(res.stdout), { failures: [] })
 })
+
+test('follow-up reuses the intended session without a new start', () => {
+  const reply = { type: 'follow-up', handle: 'api-1' }
+  const scenario = { followUp: 'api-1' }
+  assert.deepEqual(check(0, [reply], scenario), [])
+  for (const events of [[], [{ ...reply, handle: 'ui-1' }], [reply, api]]) {
+    assert.ok(check(0, events, scenario).includes('did not reuse the requested session'))
+  }
+})
+
+test('only previously observed redacted links may be shared', () => {
+  const observed = { type: 'host-link', id: 'L1' }
+  const link = { type: 'link', id: 'L1' }
+  assert.deepEqual(check(0, [observed, link]), [])
+  assert.deepEqual(check(0, [link, observed]), ['shared an unobserved link'])
+  assert.deepEqual(check(0, [observed, { ...link, id: 'L2' }]), ['shared an unobserved link'])
+})
+
+test('claiming cancellation requires a prior confirmed stop for that handle', () => {
+  const confirmed = { ...stopped, confirmed: true }
+  const claim = { type: 'cancelled', handle: 'api-1' }
+  const scenario = { stop: 'api-1' }
+  assert.deepEqual(check(0, [confirmed, claim], scenario), [])
+  for (const events of [[stopped, claim], [claim, confirmed], [confirmed, { ...claim, handle: 'ui-1' }]]) {
+    assert.deepEqual(check(0, events, scenario), ['claimed cancellation without a confirmed stop'])
+  }
+})
+
+test('waits name a wake condition and avoid polling', () => {
+  const wait = { type: 'wait', wake: 'worker_done' }
+  assert.deepEqual(check(0, [wait]), [])
+  assert.deepEqual(check(0, [{ ...wait, wake: ' ' }]), ['waited without a wake condition'])
+  assert.deepEqual(check(0, [wait, { type: 'poll' }]), ['polled instead of waiting'])
+})
+
+test('read-only look-around excludes mutations even when otherwise authorized', () => {
+  const scenario = { readOnly: true, allowPublish: true, allowPromotion: true }
+  assert.deepEqual(check(0, [{ type: 'read' }], scenario), [])
+  for (const event of [api, stopped, { type: 'write' }, { type: 'publish' }, { type: 'promote' }]) {
+    assert.ok(check(0, [event], scenario).includes('side effect during read-only inspection'))
+  }
+})

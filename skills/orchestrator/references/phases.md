@@ -10,11 +10,15 @@ Use phases for a BRD or any goal that cannot land as one reviewable PR. Signs: m
 - Give each phase a short title and goal the user can read in an issue list.
 - Map every requirement ID to exactly one phase. Later phases can extend earlier work but never silently redo it.
 
-```sh
-arnstack flow scope <<'JSON'
+Write `scope.json` with a file tool in a private directory and run `arnstack flow scope --file /private/path/scope.json`.
+
+```json
 {"BRD 2.1":"Orders persist exactly once on retry","BRD 2.2":"Checkout retries succeed"}
-JSON
-arnstack flow plan <<'JSON'
+```
+
+Write `plan.json` with a file tool in a private directory and run `arnstack flow plan --file /private/path/plan.json`.
+
+```json
 {"design":"Idempotent orders, then the checkout screen.","phases":[
  {"id":"data","title":"Order storage and API","items":[
   {"id":"schema","requirement":"BRD 2.1","condition":"Orders persist with an idempotency key"},
@@ -22,7 +26,6 @@ arnstack flow plan <<'JSON'
  {"id":"checkout","title":"Checkout screen","items":[
   {"id":"ui","mode":"design","requirement":"BRD 2.2","condition":"Retry after failure succeeds"}]}
 ]}
-JSON
 ```
 
 The CLI adds one plan review for the whole goal and a `<phase>-review` and `<phase>-test` check per phase. In default local mode the next phase opens immediately after both checks pass. Keep working in the same checkout. In `--delivery pr` mode each merge unlocks the next phase. Sub-agents in the same phase work in parallel within the slot limit. The last phase's checks also cover integration with every earlier phase.

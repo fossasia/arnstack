@@ -50,7 +50,9 @@ A single session can load any installed skill. For authorized multi-agent work, 
    preview, devices, schedules
 ```
 
-The diagram shows the v1.0 target. Today the CLI stores project preferences, manifest facts and explicit checkpoints. Global promotions and candidate queues remain planned.
+The CLI stores preferences, manifest facts, lessons and checkpoints privately. Use `arnstack memory lesson "<cause>" "<rule>"` for verified project lessons. Respect disabled learning and review previews before approval.
+
+Adding `--scope global` or `--scope team` queues a candidate. Inspect `arnstack memory candidates` and preview `arnstack memory promote <id> --dry-run`. Only after approval use `arnstack memory promote <id> --yes`. Global preferences stay private. Team promotion edits the project's `AGENTS.md` by default. Check for later edits before `arnstack memory undo <id>`, which restores the previous target and returns the candidate to pending.
 
 ## 2. Upstream role sources
 
@@ -64,7 +66,7 @@ Read from `~/.kiro/agents/kirocrew-conductor.json` and `kirocrew-team-lead.json`
 - **`kirocrew-knowledge` is not a learning agent.** Its whole prompt is a JSON entity-extraction instruction for Crew's Knowledge Library. Only its "extract explicit facts, do not infer" rule is reusable.
 - **Routing rule.** Leaf item goes to the worker. A large item that splits goes to an orchestrator, capped at depth 2.
 
-Arnstack changes Crew’s review schedule. Every managed goal ends with independent review and test. Multi-item plans also receive independent plan review. Direct sessions can stay lightweight.
+Arnstack changes Crew’s review schedule. Every managed goal ends with independent review and test. Every submitted plan receives independent plan review. Direct sessions can stay lightweight.
 
 ## 3. Arnstack agents
 
@@ -94,9 +96,9 @@ Three role definitions draw on Crew. `orchestrator` and `team-lead` are orchestr
 |---|---|---|
 | `orchestrator` | `goal-conductor` (with `scripts/accept_eval.py`, `ledger_entry.py`, references) | Initial port. Ledger helper is unchanged from upstream. Evaluator has the Crew-only check removed. |
 | `orchestrator` team-lead reference | `team-lead` | Done |
-| `learn` (candidates) | `crystallize` | Planned, issue F |
-| `learn` (corrections) | `self-rca`, `five-whys` | Correction checklist included. Broader lessons planned in E |
-| `learn` (fact extraction rule) | `kirocrew-knowledge` prompt | Planned, issue E |
+| `learn` (candidates) | `crystallize` | Global and team rule candidates supported |
+| `learn` (corrections) | `self-rca`, `five-whys` | Correction checklist and project lessons supported |
+| `learn` (fact extraction rule) | `kirocrew-knowledge` prompt | Manifest facts supported |
 | `plan` additions | `grill`, `find-sources` | Planned, issue G |
 | `review` additions | `rubber-duck` | Adapted |
 | `test` | `writing-tests`, `web-verify` | Planned, issue G |
@@ -154,6 +156,6 @@ Standalone skills (`full-send`, `full-stop`, `work-later`, `modernise`, `takeove
 
 ## 7. Open points
 
-1. The `verify` skill's end-of-goal use of `learn` follows plan issue E. I have not confirmed that every host can run it without an explicit invocation.
-2. Superpowers, gstack, BMAD and Anthropic files were not inspected in this pass. Their license and dependency checks belong to issue A.
+1. At handoff, the parent can invoke `learn` when enabled. Verification alone does not approve a promotion.
+2. See [NOTICE](../NOTICE.md) for included sources. Check licenses and dependencies before porting additional candidates.
 3. Kiro's built-in `semantic_reviewer` sub-agent is not part of Crew. I have not checked whether it can be copied, so I have not planned on it.

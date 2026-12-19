@@ -25,7 +25,7 @@ Debug, test and verify use shortened procedures and checklists from [Superpowers
 
 ## Orca
 
-Copyright (c) 2026 Lovecast Inc. [MIT license](licenses/orca.txt). Arnstack adapts [Orca's orchestration guides](https://github.com/stablyai/orca/tree/8eb143f9c211dd2ddb4e953af935ce9865e965db/src/cli/skills/guides/orchestration), decision gate and dispatch behavior, and bot evaluation checks. The adaptations use a private goal record, host-managed launches, compact output and independent acceptance. Orca's desktop runtime is optional.
+Copyright (c) 2026 Lovecast Inc. [MIT license](licenses/orca.txt). Arnstack adapts [Orca's orchestration guides](https://github.com/stablyai/orca/tree/4b2e5712f4ddd2a41e2b324a801a224a5962fe03/src/cli/skills/guides/orchestration), parallel launch, placement, recovery and worker teardown guidance, decision gate and dispatch behavior, and bot evaluation checks. The adaptations use a private goal record, host-managed launches, compact output and independent acceptance. Orca's desktop runtime is optional.
 
 ## gstack
 

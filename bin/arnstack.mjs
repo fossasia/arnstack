@@ -14,15 +14,19 @@ if (args.includes('--help') || args.includes('-h')) {
   console.log(`arnstack setup [directory] [--agent name] [--prefix str]
                [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]
 arnstack run [file|-]  (defaults to BRD.md, - reads a private brief from stdin)
+             [--precheck executable-path] (failure skips run before initialization)
              [--goal name] [--delivery local|pr] [--parallel N] [--budget tokens] [--host program]
 arnstack status | resume [--goal name] [--compact | --json]
-arnstack flow scope|audit  (pipe JSON keyed by requirement ID)
+arnstack flow scope|audit [--file path]  (JSON keyed by requirement ID, defaults to stdin)
+arnstack flow plan|revise [--file path]  (plan JSON, defaults to stdin)
 arnstack flow gap <item-id> <requirement-id> "<condition>"
-arnstack flow plan|revise|brief|history|report|accept|reject|block|reopen|budget|finish
+arnstack flow brief|history|block|reopen|budget|finish
+arnstack flow report|accept|reject|failed <id> <attempt> "<evidence>" [--request-id ID]
 arnstack flow reserve <id> [--provider name] [--model name] [--workspace label]
 arnstack flow start <id> <handle> | attach <id> <attempt> <handle>
 arnstack flow ask|answer <id> <key> "<question or answer>"
-arnstack flow delegate|lost|failed|retry|cancel|reset <id> <attempt> "<evidence>"
+arnstack flow delegate|lost|retry|cancel|reset|abandon|cleanup <id> <attempt> "<evidence>"
+arnstack flow resource <id> <attempt> live|unknown|stopped "<proof>"
 arnstack [install] [--global | --project] [--list] [--dry-run]
                    [--skill <name>...] [--agent <name>...] [--prefix str]
                    [--on-conflict skip|rename|overwrite] [--force] [--yes]

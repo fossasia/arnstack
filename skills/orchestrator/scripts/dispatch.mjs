@@ -6,10 +6,13 @@ import { REASONING, TIERS } from './routing.mjs'
 const DISPATCH_CIRCUIT_BREAK_FAILURES = 3
 export const active = item => ['launching', 'unknown', 'running', 'reported'].includes(item.status)
 export const pending = item => (item.decisions ?? []).filter(d => !d.answer)
+export const hasDownstreamAttempts = run => run.items.some(i => i.id !== 'plan-review' && i.attempt > 0)
+// Older runs could mark a reopened plan for replacement after an unattached launch.
+const needsRevision = (run, item) => item.needsRevision && !hasDownstreamAttempts(run)
 // Local phases depend directly on the preceding review and test.
 const opened = (run, item) => !item.phase || run.delivery === 'local' ||
   run.phases.slice(0, run.phases.findIndex(p => p.id === item.phase)).every(p => p.status === 'shipped')
-export const ready = (run, item) => item.status === 'queued' && !item.needsRevision && !pending(item).length && opened(run, item) &&
+export const ready = (run, item) => item.status === 'queued' && !needsRevision(run, item) && !pending(item).length && opened(run, item) &&
   item.after.every(id => run.items.some(other => other.id === id && other.status === 'accepted')) &&
   (!item.lead || run.items.some(lead => lead.id === item.lead && (lead.status === 'accepted' ||
     (lead.status === 'running' && lead.delegation && !pending(lead).length))))
@@ -52,10 +55,41 @@ export function record(item, event, details = {}) {
   history.push({ attempt: item.attempt, event, at: new Date().toISOString(), ...details })
 }
 
+// Resource evidence belongs to an attempt even after the item has moved on.
+export function resources(item) {
+  const attempts = new Map()
+  for (const entry of item.history ?? []) {
+    const { attempt, event } = entry
+    if (event === 'launching') attempts.set(attempt, { id: item.id, attempt, request: entry.request, workspace: entry.workspace })
+    const resource = attempts.get(attempt)
+    if (!resource) continue
+    if (event === 'running') resource.handle = entry.handle
+    if (event === 'resource') resource.liveness = entry.liveness
+    if (event === 'cleanup') resource.cleaned = true
+    if (event === 'abandon') resource.liveness ??= 'unknown'
+    if (event === 'cancel' || (event === 'failed' && entry.failure === 'exit')) resource.liveness = 'stopped'
+  }
+  return [...attempts.values()].filter(r => r.liveness || r.cleaned)
+}
+
+export function observe(item, [event, , value, state, proof]) {
+  const attempt = integer(value)
+  if (!item.history?.some(e => e.attempt === attempt && e.event === 'launching')) fail('Unknown resource attempt.')
+  if (event === 'resource') {
+    if (!['live', 'unknown', 'stopped'].includes(state)) fail('Use live, unknown or stopped.')
+    record(item, event, { attempt, liveness: state, note: line(proof) })
+  } else {
+    if (proof !== undefined) fail('Supply one cleanup proof.')
+    record(item, event, { attempt, note: line(state) })
+  }
+}
+
 function bind(run, item, value) {
   const handle = line(value, 128)
   if (item.handle && item.handle !== handle) fail('Reconcile the original handle first.')
   if (run.items.some(i => i !== item && active(i) && i.handle === handle)) fail('This session is already assigned.')
+  if (run.items.some(i => resources(i).some(r => r.handle === handle && ['live', 'unknown'].includes(r.liveness) &&
+      (i !== item || r.attempt !== item.attempt)))) fail('Confirm the earlier resource stopped before reusing this handle.')
   if (!item.handle) {
     if (['review', 'test'].includes(item.mode)) {
       if (run.authors.includes(handle) || run.checkers.includes(handle)) fail('Use an independent session for this check.')
@@ -112,12 +146,12 @@ export function recover(run, item, action, note, tokens, cachedTokens) {
     if (!item.handle) item.launchFailures = (item.launchFailures ?? 0) + 1
     item.status = item.launchFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES ? 'halted' : 'failed'
     delete item.snapshot
-  } else if (action === 'cancel' && active(item)) {
-    item.status = 'cancelled'
+  } else if (['cancel', 'abandon'].includes(action) && active(item)) {
+    item.status = action === 'cancel' ? 'cancelled' : 'abandoned'
     delete item.snapshot
   } else if (action === 'retry' && item.status === 'failed') {
     item.status = 'queued'
-  } else if (action === 'reset' && ['halted', 'cancelled'].includes(item.status)) {
+  } else if (action === 'reset' && ['halted', 'cancelled', 'abandoned'].includes(item.status)) {
     item.launchFailures = 0
     item.status = 'queued'
   } else fail('Invalid recovery transition. Inspect flow history before retrying.')
@@ -152,13 +186,14 @@ function unknownAttempts(run) {
 }
 
 export function compact(run) {
+  const outstanding = run.items.flatMap(resources).filter(r => !r.cleaned || (r.liveness && r.liveness !== 'stopped'))
   const busy = run.items.filter(active)
   const free = exhausted(run) ? 0 : Math.max(0, run.parallel - busy.length)
   const reconcile = busy.filter(i => ['unknown', 'launching'].includes(i.status)).map(i => i.id)
   const questions = run.items.flatMap(i => pending(i).map(d => i.id + '/' + d.key))
-  const blocked = run.items.filter(i => ['blocked', 'rejected', 'failed', 'halted', 'cancelled'].includes(i.status))
+  const blocked = run.items.filter(i => ['blocked', 'rejected', 'failed', 'halted', 'cancelled', 'abandoned'].includes(i.status))
   const recommendations = { failed: 'check cause before retry', halted: 'request restart authorization',
-    cancelled: 'leave stopped', rejected: 'report unmet condition', blocked: 'resolve blocker before reopening' }
+    abandoned: 'reconcile resources before authorized reset', cancelled: 'leave stopped', rejected: 'report unmet condition', blocked: 'resolve blocker before reopening' }
   const accepted = items => items.every(i => i.status === 'accepted')
   const complete = p => run.delivery === 'local' ? accepted(run.items.filter(i => i.phase === p.id)) : p.status === 'shipped'
   const current = run.phases?.find(p => !complete(p))
@@ -168,7 +203,7 @@ export function compact(run) {
   const unknownUsage = trackedUsage ? unknownAttempts(run) : []
   return {
     goal: run.goal, phase: run.deliveryEvidence ? 'delivered' : !run.items.length ? 'plan' :
-      run.items.some(i => i.needsRevision) ? 'revise' :
+      run.items.some(i => needsRevision(run, i)) ? 'revise' :
       accepted(run.items) && !run.audit ? 'audit' :
       current && accepted(run.items.filter(i => i.phase === current.id)) ? 'ship' :
       accepted(run.items) && !current ? 'delivery' : 'work',
@@ -178,6 +213,7 @@ export function compact(run) {
     accepted: run.items.filter(i => i.status === 'accepted').length, total: run.items.length,
     next: run.items.filter(i => ready(run, i)).slice(0, free).map(i => i.id),
     active: busy.map(({ id, handle, attempt, status, request }) => ({ id, handle, attempt, status, request })),
+    ...(outstanding.length && { resources: outstanding }),
     ...(reconcile.length && { reconcile }),
     blocked: blocked.map(i => i.id),
     ...(blocked.length && { reasons: blocked.map(i => [i.id, i.status, recommendations[i.status]]) }),

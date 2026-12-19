@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
@@ -44,6 +44,17 @@ export function projectRoot(start = process.cwd()) {
   }
 }
 
+// Only an explicit CLI path can select a program. Keep its output out of goal state and JSON responses.
+export function precheck(program) {
+  const result = spawnSync(resolve(program), [], {
+    cwd: projectRoot() ?? process.cwd(), stdio: ['ignore', 2, 2], timeout: 60000, killSignal: 'SIGKILL',
+  })
+  if (result.status !== 0 || result.error) {
+    const reason = result.error?.code ?? result.signal ?? `exit ${result.status}`
+    throw Error(`Precheck failed (${reason}). Skipping run.`)
+  }
+}
+
 export function update(dir, name, transform) {
   for (const path of [base, join(base, 'projects'), dir]) {
     if (!existsSync(path)) mkdirSync(path, { mode: 0o700 })
@@ -78,7 +89,7 @@ export function revision(root) {
 
 const manifestFiles = ['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod']
 const ruleFiles = [
-  'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 't3.json', '.cursorrules',
+  'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 't3.json', 'orca.yaml', '.cursorrules',
   '.codex/instructions.md', '.gemini/GEMINI.md', '.github/copilot-instructions.md',
 ]
 const ruleDirs = [

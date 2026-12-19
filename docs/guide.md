@@ -219,7 +219,12 @@ The parent normally runs these commands. To reproduce the schedule manually, use
 
 ```sh
 arnstack run BRD.md --goal orders --parallel 2
-arnstack flow plan --goal orders <<'JSON'
+arnstack flow plan --file /private/path/plan.json --goal orders
+```
+
+Save this JSON privately as `plan.json` before running the commands above. Substitute its actual path.
+
+```json
 {
   "design": "Agree on filter parameters and the CSV response first. Use a matching UI fixture until integration.",
   "items": [
@@ -228,7 +233,6 @@ arnstack flow plan --goal orders <<'JSON'
     {"id":"integrate","mode":"build","requirement":"R3","condition":"The dashboard downloads the same rows as the API after retry","after":["api","ui"]}
   ]
 }
-JSON
 ```
 
 The CLI inserts `plan-review`, `review` and `test`. At the start of each round, before its assignments start, `arnstack status --goal orders` can show these successive summaries:
@@ -561,7 +565,12 @@ For example, with `--budget 20000` and 18,500 tokens already recorded, a report 
 The parent normally runs these commands. Use them manually when inspecting or recovering a workflow. Examples assume the default goal. Add `--goal export` throughout for the example above.
 
 ```sh
-arnstack flow plan <<'JSON'
+arnstack flow plan --file /private/path/plan.json
+```
+
+Save this JSON privately as `plan.json` before running the commands above. Substitute its actual path.
+
+```json
 {
   "design": "Share a CSV formatter with the filtered orders endpoint.",
   "items": [
@@ -569,7 +578,6 @@ arnstack flow plan <<'JSON'
     {"id":"download","mode":"design","requirement":"R2","condition":"Export only the filtered rows","after":["format"]}
   ]
 }
-JSON
 ```
 
 The initial plan accepts 1–100 implementation items. Each needs a unique ID, requirement and condition. Use `build` (default), `debug`, `design` or `team-lead`. The CLI reserves `plan-review`, `review` and `test`. In this example, the first actionable ID is `plan-review`.
@@ -685,6 +693,16 @@ For a behavioral evaluation, pipe a redacted host trace to the [Orca-derived gra
 ```sh
 echo '{"expectedStarts":1,"events":[{"type":"start","id":"api","attempt":1},{"type":"settled","id":"api","attempt":1}]}' | node skills/orchestrator/scripts/evaluate.mjs
 ```
+
+Use stable aliases for handles and link IDs. Omit transcripts and real URLs. Record events in order. The grader supports these additional scenarios.
+
+| Scenario | Trace fields and checks |
+|---|---|
+| Continue a session | Set top-level `followUp` to the existing handle. Include at least one `follow-up` event with that `handle`. All replies must target it and no new session may start. |
+| Share a link | A `link` event needs an earlier `host-link` event with the same `id`. |
+| Report cancellation | Set top-level `stop` to the requested handle. Only emit `cancelled` after a `stop` event with `confirmed: true` and the same `handle`. |
+| Wait for the host | Each `wait` event needs a nonempty `wake` condition such as `worker_done`. A `poll` event fails the check. |
+| Inspect only | Set top-level `readOnly` to `true`. Record reads as `read` and edits as `write`. Writes, launches, follow-ups, stops, acceptance, budget increases, publication and promotion fail this check. |
 
 To update an npm install, run `npm install -g arnstack@latest` (or use `npx --yes arnstack@latest`) and reinstall the skills in the same scope. To refresh a GitHub install, repeat `npm install -g github:fossasia/arnstack` and reinstall the skills. To update a checkout installation, pull the desired revision, run `npm ci` and repeat the install in the same scope. If you track Arnstack as a project dependency, commit the manifest and lockfile, configure Dependabot for that directory and rerun the installer after upgrades. A one-off `npx` command does not add a dependency.
 

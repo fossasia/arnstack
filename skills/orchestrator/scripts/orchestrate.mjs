@@ -1,12 +1,12 @@
-import { audit, coverage, scope, sourceRequirements } from './coverage.mjs'
+import { audit, canRevise, coverage, flowInput, scope, sourceRequirements } from './coverage.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { context, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
-import { active, begin, compact, decision, integer, line, pending, record, recover } from './dispatch.mjs'
+import { context, precheck, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
+import { active, begin, compact, decision, integer, line, observe, pending, record, recover, resources } from './dispatch.mjs'
 import { recommend } from './routing.mjs'
 
 const presets = { economy: 1, balanced: 2, thorough: 4 }
@@ -55,9 +55,8 @@ function snapshot(root) {
 }
 
 // A large goal ships as ordered phases. Each phase is one reviewable, mergeable increment with its own checks.
-function plan(run) {
-  if (process.stdin.isTTY) fail('Pipe the plan JSON on stdin.')
-  const raw = readFileSync(0, 'utf8')
+function plan(run, file) {
+  const raw = flowInput(file)
   if (raw.length > 64000) fail('Split this plan into smaller goals.')
   const { design, items, phases } = JSON.parse(raw)
   if ((items === undefined) === (phases === undefined)) fail('Provide items or phases, not both.')
@@ -170,16 +169,35 @@ function gap(run, id, requirement, condition) {
     { ...base, id, requirement, condition: criterion, mode: 'build', after: [review] })
 }
 
+// The original history entry is the receipt. Check it under the run lock,
+// before freshness invalidation, accounting, or any downstream changes.
+function replay(run, [action, id, value, evidence], options) {
+  const requestId = options['request-id']
+  if (!requestId) return false
+  const attempt = integer(value)
+  if (run.items.find(i => i.id === id)?.attempt !== attempt) fail('Stale attempt.')
+  for (const item of run.items) {
+    const receipt = item.history?.find(e => e.requestId === requestId)
+    if (!receipt) continue
+    const usage = key => options[key] === undefined ? undefined : integer(options[key])
+    if (item.id !== id || receipt.event !== action || receipt.attempt !== attempt ||
+        receipt.note !== line(evidence) || receipt.tokens !== usage('tokens') ||
+        receipt.cachedTokens !== usage('cached-tokens')) fail('Conflicting request ID.')
+    return true
+  }
+  return false
+}
+
 function change(run, root, args, options) {
   const { tokens } = options
   const cached = options['cached-tokens']
   const [action, id, value, evidence] = args
-  if (args.length > 4) fail('Too many arguments.')
+  if (args.length > (action === 'resource' ? 5 : 4)) fail('Too many arguments.')
   if (action === 'budget' && !value && !tokens) {
     run.budget = integer(id)
     return
   }
-  if (tokens && !['report', 'block', 'reject', 'accept', 'plan', 'failed', 'cancel', 'delegate'].includes(action)) fail('Record usage with a result.')
+  if (tokens && !['report', 'block', 'reject', 'accept', 'plan', 'failed', 'cancel', 'abandon', 'delegate'].includes(action)) fail('Record usage with a result.')
   if (cached && !tokens) fail('Report --cached-tokens together with --tokens.')
   if (tokens) {
     run.used = integer(run.used + integer(tokens))
@@ -192,17 +210,17 @@ function change(run, root, args, options) {
     bucket.attempts++
   }
   if (action === 'gap') return gap(run, id, value, evidence)
-  if (action === 'scope' && !id) return scope(run)
-  if (action === 'audit' && !id) return audit(run)
+  if (action === 'scope' && !id) return scope(run, options.file)
+  if (action === 'audit' && !id) return audit(run, options.file)
   if (action === 'plan' && !id && !run.items.length) {
-    Object.assign(run, plan(run))
+    Object.assign(run, plan(run, options.file))
     return
   }
   if (action === 'revise' && !id) {
     const review = run.items.find(i => i.id === 'plan-review')
-    if (!review?.failures || review.status !== 'queued' || run.authors.length) fail('Revise only a failed plan before implementation.')
+    if (!canRevise(run, review)) fail('Revise only a failed plan before implementation.')
     if (run.items.some(i => i.id !== 'plan-review' && i.decisions?.length)) fail('Reconcile decisions before replacing the plan. Use a new goal.')
-    const revised = plan(run)
+    const revised = plan(run, options.file)
     const next = revised.items.find(i => i.id === 'plan-review')
     Object.assign(next, review)
     delete next.needsRevision
@@ -222,6 +240,7 @@ function change(run, root, args, options) {
   }
   const item = run.items.find(i => i.id === id)
   if (!item) fail('Unknown item or invalid action. Use status --json.')
+  if (['resource', 'cleanup'].includes(action)) return observe(item, args)
   if (['ask', 'answer'].includes(action)) return decision(item, action, value, evidence)
   if ((action === 'reserve' && !value) || (action === 'start' && value && !evidence)) {
     return begin(run, item, root, options, value, snapshot)
@@ -239,7 +258,7 @@ function change(run, root, args, options) {
     record(item, action, { note, tokens: tokens && Number(tokens), cachedTokens: cached && Number(cached) })
     return
   }
-  if (item.delegation && ['cancel', 'failed', 'reject', 'block'].includes(action)) {
+  if (item.delegation && ['cancel', 'abandon', 'failed', 'reject', 'block'].includes(action)) {
     // Children may have consumed this lead's instructions. Settle live work before invalidating it.
     for (const child of run.items.filter(i => i.lead === id)) {
       if (active(child)) fail('Resolve active downstream tasks before replacing a lead.')
@@ -247,7 +266,7 @@ function change(run, root, args, options) {
     }
     delete item.delegation
   }
-  if (['attach', 'lost', 'failed', 'retry', 'cancel', 'reset'].includes(action)) {
+  if (['attach', 'lost', 'failed', 'retry', 'cancel', 'abandon', 'reset'].includes(action)) {
     return recover(run, item, action, note, tokens, cached)
   }
   if (pending(item).length && ['report', 'accept'].includes(action)) fail('Resolve pending decisions first.')
@@ -267,7 +286,7 @@ function change(run, root, args, options) {
   } else if (['running', 'reported'].includes(item.status) && action === 'reject') {
     item.failures = (item.failures ?? 0) + 1
     item.status = item.failures >= 3 ? 'rejected' : 'queued'
-    if (item.id === 'plan-review' && item.status === 'queued' && !run.authors.length) item.needsRevision = true
+    if (item.id === 'plan-review' && canRevise(run, item)) item.needsRevision = true
     item.report = note
     delete item.snapshot
   } else fail('Invalid transition or duplicate report.')
@@ -329,12 +348,20 @@ function checkFresh(run, root) {
 export function orchestrate([command, ...argv]) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     goal: { type: 'string', default: 'main' }, json: { type: 'boolean' },
+    'request-id': { type: 'string' }, file: { type: 'string' }, precheck: { type: 'string' },
     parallel: { type: 'string' }, budget: { type: 'string' }, tokens: { type: 'string' },
     delivery: { type: 'string' }, host: { type: 'string' }, compact: { type: 'boolean' }, track: { type: 'string' },
     provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' },
     tier: { type: 'string' }, reasoning: { type: 'string' }, 'cached-tokens': { type: 'string' },
   } })
   const { goal, host } = values
+  const requestId = values['request-id']
+  if (requestId !== undefined && (command !== 'flow' || positionals.length !== 4 ||
+      !['report', 'accept', 'reject', 'failed'].includes(positionals[0]) || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(requestId)))
+    fail('Use --request-id ID with report, accept, reject or failed.')
+  if ('file' in values && (command !== 'flow' || !['plan', 'revise', 'scope', 'audit'].includes(positionals[0]) || !values.file))
+    fail('Use --file <path> with flow plan, revise, scope or audit.')
+  if ('precheck' in values && (command !== 'run' || !values.precheck)) fail('Use run --precheck <executable-path>.')
   if (['provider', 'model', 'workspace', 'tier', 'reasoning'].some(key => key in values) &&
       (command !== 'flow' || !['reserve', 'start'].includes(positionals[0]))) fail('Record placement with reserve or start.')
   if (values.compact && values.json) fail('Choose --compact or --json.')
@@ -359,6 +386,7 @@ export function orchestrate([command, ...argv]) {
     } else documentHash(resolve(positionals[0]))
     if (values.parallel) integer(values.parallel, 12)
     if (values.budget) integer(values.budget)
+    if (values.precheck) precheck(values.precheck)
     projectCommand(['init'])
   } else if (command !== 'flow' && positionals.length) fail('Unexpected argument.')
   const { root, dir, state } = context()
@@ -382,7 +410,7 @@ export function orchestrate([command, ...argv]) {
     const item = current.items.find(i => i.id === positionals[1])
     if (!item) fail('Unknown item.')
     if (positionals[0] === 'history') return JSON.stringify({ id: item.id, status: item.status,
-      attempt: item.attempt, handle: item.handle, decisions: item.decisions, history: item.history ?? [] })
+      attempt: item.attempt, handle: item.handle, resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
     checkFresh(current, root)
     const { history, ...brief } = item
     const owner = current.items.find(i => i.id === item.lead)
@@ -411,8 +439,10 @@ export function orchestrate([command, ...argv]) {
   } else if (command === 'flow') {
     run = update(dir, file, current => {
       if (!current) fail('No run. Start with arnstack run BRD.md')
-      if (!['reject', 'block', 'lost', 'failed', 'cancel', 'track'].includes(positionals[0])) checkFresh(current, root)
+      if (replay(current, positionals, values)) return current
+      if (!['reject', 'block', 'lost', 'failed', 'cancel', 'abandon', 'resource', 'cleanup', 'track'].includes(positionals[0])) checkFresh(current, root)
       change(current, root, positionals, values)
+      if (requestId) current.items.find(i => i.id === positionals[1]).history.at(-1).requestId = requestId
       return current
     })
     if (positionals[0] === 'finish' && state.learning === 'private') projectCommand(['memory', 'scan'])
@@ -446,6 +476,7 @@ export function orchestrate([command, ...argv]) {
   }).join(', '))
   if (status.blocked.length) parts.push('blocked ' + status.reasons.map(([id, reason]) => id + ' ' + reason).join(', '))
   if (status.reconcile) parts.push('reconcile ' + status.reconcile.join(', '))
+  if (status.resources) parts.push('resources ' + status.resources.map(r => r.id + '#' + r.attempt + ' ' + (r.liveness ?? 'unknown')).join(', '))
   if (status.questions) parts.push('decisions ' + status.questions.join(', '))
   if (status.paused) parts.push('budget reached')
   if (status.phase === 'audit') parts.push('compare original goal and record evidence with flow audit')
