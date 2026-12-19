@@ -41,7 +41,7 @@ test('packed archive contains original commands, orchestrator, references and up
     assert.ok(files.has(`skills/${name}/SKILL.md`), name)
   }
   assert.ok(!files.has('skills/conductor/SKILL.md'))
-  for (const script of ['run', 'project', 'orchestrate']) {
+  for (const script of ['run', 'project', 'orchestrate', 'coverage']) {
     assert.ok(files.has(`skills/orchestrator/scripts/${script}.mjs`))
   }
   for (const { file, sha256, modified } of upstream.files) {

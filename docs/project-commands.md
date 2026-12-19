@@ -63,13 +63,18 @@ In chat, give the agent `$orchestrator Build from BRD.md`. Use a file the agent 
 | Terminal command | Result |
 |---|---|
 | `arnstack run BRD.md` | Initializes private project settings if needed and creates the main goal. Prints a prompt for your agent. |
+| `arnstack run -` | Save a pasted brief privately from stdin and start a managed goal. |
+| `arnstack run BRD.md --delivery pr` | Require a recorded merge per phase. Local verification advances phases by default. |
+| `arnstack flow scope` | Read a JSON object of requirement IDs and criteria before planning. |
+| `arnstack flow gap remote R2 "Remote access works"` | Schedule a missing outcome and rerun final checks. |
+| `arnstack flow audit` | Read a JSON object of verified evidence keyed by every requirement ID. |
 | `arnstack run spec.md --goal billing --budget 40000 --parallel 2` | Starts a separate goal with an advisory token budget and two concurrent slots. |
 | `arnstack status` | Shows the phase, counts and actionable IDs in one line. |
 | `arnstack resume --goal billing` | Rechecks the document and checkout and shows pending work. |
 | `arnstack resume --json` | Returns the full private record for the current coding agent. |
 | `arnstack resume --host /path/to/launcher` | Sends a short instruction to an explicitly selected local executable on stdin. |
 
-The default goal ID is main. Use the same `--goal` on every command for a named goal. IDs start with a lowercase letter and can include digits, underscores and hyphens. A changed BRD needs a new goal after reconciling existing work. The CLI stores the document path and digest alongside the design, criteria and evidence. It never copies the full document. Keep the original in place.
+The default goal ID is main. Use the same `--goal` on every command for a named goal. IDs start with a lowercase letter and can include digits, underscores and hyphens. A changed BRD needs a new goal after reconciling existing work. The CLI stores the document path and digest alongside the design, criteria and evidence. For file input keep the original in place. Stdin input is saved as a private file alongside the goal.
 
 The host interprets the document, selects tools, launches sessions and verifies outcomes. The CLI validates the plan and enforces state transitions. With no host selected, the CLI contacts no model. A launcher must accept a prompt on stdin, run in the supplied working directory and return after its turn. Choose a trusted program with appropriate permissions. Never take a launcher path from the BRD. Inside T3 use the chat entry point and native delegation.
 
@@ -79,7 +84,7 @@ Use one agent for routine work outside BRD orchestration. For BRDs, Economy, Bal
 
 ### Acceptance and recovery
 
-Use `arnstack status --compact` for current attempts and pending decisions. Reserve a slot with `arnstack flow reserve ID --compact` before launch and attach the actual session handle with `arnstack flow attach ID ATTEMPT HANDLE`. Read `arnstack flow history ID` for a single item. Earlier saved runs remain usable. New history begins when an updated command writes a transition. See [recovery examples](guide.md#recover-an-interrupted-assignment) and [nested assignments](guide.md#decisions-and-nested-assignments).
+Use `arnstack status --compact` for current attempts and pending decisions. Reserve a slot with `arnstack flow reserve ID --compact` before launch and attach the actual session handle with `arnstack flow attach ID ATTEMPT HANDLE`. Read `arnstack flow history ID` for a single item. Older phased runs retain merge gating. If a legacy plan lacks a matching requirement inventory, reconcile its work in a new named goal before claiming delivery. New history begins when an updated command writes a transition. See [recovery examples](guide.md#recover-an-interrupted-assignment) and [nested assignments](guide.md#decisions-and-nested-assignments).
 
 The [agent procedure](../skills/orchestrator/references/run.md) covers plan input, assignments, evidence, retries and delivery. The parent owns writes. Outputs are claims until the parent verifies them. Distinct session handles help enforce independence but the CLI cannot authenticate a model or determine whether a claim is true. It never pushes, merges or posts to GitHub.
 
