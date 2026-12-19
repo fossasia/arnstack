@@ -1,0 +1,11 @@
+{
+  "id": "accounts",
+  "team": "Core Banking",
+  "description": "Returns available balances for deposit accounts.",
+  "capabilities": ["Read account balance"],
+  "version": "1.2.0",
+  "contract": "GET /v1/accounts/{id}/balance returns amountMinor (integer) and currency (string)",
+  "policies": ["Require accounts:read", "Never log account IDs"],
+  "examples": ["GET /v1/accounts/demo/balance -> {\"amountMinor\":1200,\"currency\":\"INR\"}"],
+  "agent": "http://127.0.0.1:8765/a2a"
+}

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 const args = process.argv.slice(2)
 if (args[0] === 'install') args.shift()
 if (args.includes('--help') || args.includes('-h')) {
+  const { connectHelp } = await import('./connect/cli.mjs')
   console.log(`arnstack setup [directory] [--agent name] [--prefix str]
                [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]
 arnstack run [file|-]  (defaults to BRD.md, - reads a private brief from stdin)
@@ -38,12 +39,18 @@ arnstack init [directory] [--dry-run] [--mode direct|team-lead|orchestrator]
               [--tracking ask|github|off]
 arnstack memory show|scan [--approve <fingerprint>]|forget
 arnstack roles show|set <role> [--tier t] [--model id] [--reasoning low|medium|high]|clear <role>
-arnstack checkpoint save|show <goal-id>`)
+arnstack checkpoint save|show <goal-id>
+${connectHelp}`)
   process.exit(0)
 }
 
 try {
-  if (args[0] === 'setup') {
+  if (args[0] === 'org' || args[0] === 'agent') {
+    const { connect } = await import('./connect/cli.mjs')
+    const result = await connect(args)
+    if (args[0] === 'org' && args[1] === 'check' && !result.allowed) process.exitCode = 1
+    if (result !== undefined) console.log(JSON.stringify(result, null, args[1] === 'serve' ? 0 : 2))
+  } else if (args[0] === 'setup') {
     await setup(args.slice(1))
   } else if (['run', 'status', 'resume', 'flow'].includes(args[0])) {
     const response = orchestrate(args)

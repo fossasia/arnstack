@@ -1,0 +1,6 @@
+{
+  "id": "mobile",
+  "team": "Mobile Banking",
+  "description": "Lets customers transfer funds from the banking app.",
+  "consumes": ["payments"]
+}

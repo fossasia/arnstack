@@ -31,7 +31,8 @@
     "docs:build": "node site/build.mjs"
   },
   "dependencies": {
-    "skills": "^1.9.1"
+    "skills": "^1.9.1",
+    "yaml": "^2.9.1"
   },
   "publishConfig": {
     "access": "public"

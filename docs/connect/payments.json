@@ -1,0 +1,9 @@
+{
+  "id": "payments",
+  "team": "Money Movement",
+  "description": "Checks available funds before initiating a transfer.",
+  "capabilities": ["Initiate transfer"],
+  "consumes": ["accounts"],
+  "contract": "POST /v1/transfers",
+  "policies": ["Require an idempotency key"]
+}
