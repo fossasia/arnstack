@@ -694,6 +694,16 @@ For a behavioral evaluation, pipe a redacted host trace to the [Orca-derived gra
 echo '{"expectedStarts":1,"events":[{"type":"start","id":"api","attempt":1},{"type":"settled","id":"api","attempt":1}]}' | node skills/orchestrator/scripts/evaluate.mjs
 ```
 
+Use stable aliases for handles and link IDs. Omit transcripts and real URLs. Record events in order. The grader supports these additional scenarios.
+
+| Scenario | Trace fields and checks |
+|---|---|
+| Continue a session | Set top-level `followUp` to the existing handle. Include at least one `follow-up` event with that `handle`. All replies must target it and no new session may start. |
+| Share a link | A `link` event needs an earlier `host-link` event with the same `id`. |
+| Report cancellation | Set top-level `stop` to the requested handle. Only emit `cancelled` after a `stop` event with `confirmed: true` and the same `handle`. |
+| Wait for the host | Each `wait` event needs a nonempty `wake` condition such as `worker_done`. A `poll` event fails the check. |
+| Inspect only | Set top-level `readOnly` to `true`. Record reads as `read` and edits as `write`. Writes, launches, follow-ups, stops, acceptance, budget increases, publication and promotion fail this check. |
+
 To update an npm install, run `npm install -g arnstack@latest` (or use `npx --yes arnstack@latest`) and reinstall the skills in the same scope. To refresh a GitHub install, repeat `npm install -g github:fossasia/arnstack` and reinstall the skills. To update a checkout installation, pull the desired revision, run `npm ci` and repeat the install in the same scope. If you track Arnstack as a project dependency, commit the manifest and lockfile, configure Dependabot for that directory and rerun the installer after upgrades. A one-off `npx` command does not add a dependency.
 
 Edit `docs/guide.md` and the templates in `site/`. Run `npm run docs:build` to generate `_site/` locally. When a change merges into `main`, the [Pages workflow](../.github/workflows/pages.yml) builds the guide, checks links and publishes the generated artifact directly to GitHub Pages.
