@@ -171,3 +171,18 @@ test('cyclic dependencies publish once in deterministic order and retain externa
   await syncServices(file, entry => published.push([entry.id, entry.consumes]))
   assert.deepEqual(published, [['b', ['a']], ['a', ['b', 'external']]])
 })
+
+test('OpenAPI server paths, fetch methods and greedy AWS routes distinguish providers', async t => {
+  const save = fixture(t)
+  save('accounts/openapi.json', {
+    servers: [{ url: 'https://bank.example/{version}/', variables: { version: { default: 'v1' } } }],
+    paths: { 'x-info': null, '/accounts': { post: {} } },
+  })
+  save('aws.json', { Items: [{ RouteKey: 'GET /v1/accounts' }, { RouteKey: 'GET /files/{proxy+}' }] })
+  save('client/a.js', "fetch('/v1/accounts', {method:'POST'})\nfetch('/files/a/b')")
+  const result = await indexServices(save('org.json', {
+    repositories: [{ path: 'accounts', ...accounts }, { path: 'client', ...accounts, id: 'app' }],
+    gateways: [{ type: 'aws', id: 'edge', team: 'Core', file: 'aws.json' }],
+  }))
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => e.target), ['accounts', 'edge'])
+})

@@ -107,3 +107,11 @@ test('rollback never trusts a substituted path in the backup', async t => {
   assert.equal(fs.readFileSync(config, 'utf8'), original)
   assert.match(read('mobile'), /v2/)
 })
+
+test('rejects a malformed Unicode search string before creating the migration plan', async t => {
+  const { consumers, save, run, config } = fixture(t)
+  consumers.mobile.edits[0].from = '\ud800'
+  save()
+  await assert.rejects(run(), /Invalid replacement/)
+  assert.equal(fs.existsSync(config + '.migration.json'), false)
+})

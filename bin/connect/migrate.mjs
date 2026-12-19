@@ -23,10 +23,17 @@ function read(path) {
 }
 
 // Stage in the same directory so each individual replacement is atomic.
-function replace(path, text, mode = 0o600) {
+function replace(path, text, mode = 0o600, expected) {
   const temp = join(dirname(path), '.arnstack-' + randomUUID())
   try {
     fs.writeFileSync(temp, text, { flag: 'wx', mode: 0o600 })
+    if (expected !== undefined) {
+      const target = inspect(path)
+      const staged = fs.statSync(temp)
+      if (target.uid !== staged.uid || target.gid !== staged.gid)
+        fs.chownSync(temp, target.uid, target.gid)
+      if (read(path) !== expected || (target.mode & 0o777) !== mode) throw Error('Migration drift: ' + path)
+    }
     fs.chmodSync(temp, mode)
     fs.renameSync(temp, path)
   } finally {
@@ -53,7 +60,7 @@ function targets({ consumers }, config, state) {
           file.split('/').some(part => ['', '.', '..'].includes(part)) || inGit(file))
         throw Error('Unsafe migration path: ' + file)
       if (typeof from !== 'string' || !from || typeof to !== 'string' || !to || from === to ||
-          !Number.isSafeInteger(count) || count < 1 || /\0/.test(from + to) || !to.isWellFormed())
+          !Number.isSafeInteger(count) || count < 1 || /\0/.test(from + to) || !from.isWellFormed() || !to.isWellFormed())
         throw Error('Invalid replacement in ' + file)
       if (!grouped.has(file)) grouped.set(file, [])
       grouped.get(file).push({ from, to, count })
@@ -83,9 +90,7 @@ function change({ path, rules }, before) {
 
 function writeChecked(file, expected, text, written) {
   const { path, mode } = file
-  if (read(path) !== expected || (inspect(path).mode & 0o777) !== mode)
-    throw Error('Migration drift: ' + path)
-  replace(path, text, mode)
+  replace(path, text, mode, expected)
   written?.push(file)
   if (read(path) !== text) throw Error('Verification failed: ' + path)
 }

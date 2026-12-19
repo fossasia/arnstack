@@ -79,10 +79,18 @@ export async function serveMcp(handlers) {
     }
   }
 
-  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  // Keep reading pings during remote lookups, with bounded concurrency and stdout backpressure.
+  const pending = new Set()
+  async function respond(line) {
     const reply = await dispatch(line)
     if (reply && !process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
   }
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const job = respond(line).finally(() => pending.delete(job))
+    pending.add(job)
+    if (pending.size >= 8) await Promise.race(pending)
+  }
+  await Promise.all(pending)
 }
 
 export function agentUrl(value) {

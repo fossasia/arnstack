@@ -54,6 +54,27 @@ export async function codekbSearch(configFile, query) {
   return searchComponents(document(configFile).codekb, query)
 }
 
+function basePaths(api, operations, operation) {
+  const servers = operation?.servers ?? operations.servers ?? api.servers
+  if (!servers?.length) return [api.basePath?.replace(/\/$/, '') ?? '']
+  return unique(servers.map(server => {
+    const url = server.url.replace(/\{([^}]+)\}/g, (_, key) => {
+      const value = server.variables?.[key]?.default
+      if (typeof value !== 'string') throw Error('Missing OpenAPI server variable default')
+      return value
+    })
+    return new URL(url, 'https://local.invalid').pathname.replace(/\/$/, '')
+  }))
+}
+
+function requestMethod(call, row) {
+  if (call[1].toLowerCase() !== 'fetch') return call[1].toUpperCase()
+  const rest = row.slice(call.index + call[0].length)
+  const options = /^[^"'`]*["'`]\s*,\s*\{([^}]*)\}/.exec(rest)
+  if (options) return /\bmethod["']?\s*:\s*["']([a-z]+)["']/i.exec(options[1])?.[1].toUpperCase()
+  return /^[^"'`]*["'`]\s*\)/.test(rest) ? 'GET' : undefined
+}
+
 export async function indexServices(configFile) {
   const base = dirname(realpathSync(configFile))
   const config = document(configFile)
@@ -94,9 +115,11 @@ export async function indexServices(configFile) {
     if (api.data) {
       if (!api.data.paths || typeof api.data.paths !== 'object') throw new Error('Expected OpenAPI paths')
       for (const [path, operations] of Object.entries(api.data.paths)) {
+        if (path.startsWith('x-')) continue
         for (const key of Object.keys(operations)) {
           const method = key.toUpperCase()
-          if (methodName.test(method)) paths.push({ method, path })
+          if (!methodName.test(method)) continue
+          for (const base of basePaths(api.data, operations, operations[key])) paths.push({ method, path: base + path })
         }
       }
     }
@@ -142,12 +165,14 @@ export async function indexServices(configFile) {
           evidence.push({ id, kind: 'database', file, line, engine })
         for (const [, name] of row.matchAll(/\b(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|model\s+)[`"]?([\w.]+)/gi))
           evidence.push({ id, kind: 'schema', file, line, name })
-        for (const [, verb, path] of row.matchAll(/\b(fetch|get|post|put|delete|patch|head|options)\s*\(\s*["'`](?:https?:\/\/[\w.:-]+)?(\/[^\s"'`?#]*)/gi)) {
-          const parts = path.split('/')
+        for (const call of row.matchAll(/\b(fetch|get|post|put|delete|patch|head|options)\s*\(\s*["'`](?:https?:\/\/[\w.:-]+)?(\/[^\s"'`?#]*)/gi)) {
+          const method = requestMethod(call, row)
+          const parts = call[2].split('/')
           const matches = routes.filter(route => {
-            if (route.method !== 'ANY' && verb.toLowerCase() !== 'fetch' && route.method !== verb.toUpperCase()) return false
+            if (route.method !== 'ANY' && method && route.method !== method) return false
             const pattern = route.path.split('/')
-            return pattern.length === parts.length && pattern.every((part, i) =>
+            const greedy = /^\{[^}]+\+\}$/.test(pattern.at(-1))
+            return (greedy ? parts.length >= pattern.length : parts.length === pattern.length) && pattern.every((part, i) =>
               part === parts[i] || (parts[i] && /^\{[^}]+\}$/.test(part)))
           })
           const owners = unique(matches.map(route => route.id))

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2)
 if (args[0] === 'install') args.shift()
-if (args.includes('--help') || args.includes('-h')) {
+const flags = args.slice(0, args.includes('--') ? args.indexOf('--') : args.length)
+if (flags.includes('--help') || flags.includes('-h')) {
   const { connectHelp } = await import('./connect/cli.mjs')
   console.log(`arnstack setup [directory] [--agent name] [--prefix str]
                [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]

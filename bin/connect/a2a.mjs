@@ -73,6 +73,7 @@ function guidance(entry, text) {
 // A bounded in-memory queue for a single trusted team's loopback demo.
 function teamHandler(entry) {
   const tasks = new Map()
+  const timers = new Map()
   return ({ method, params }, ok, error) => {
     if (method === 'message/send') {
       const input = params?.message
@@ -88,11 +89,12 @@ function teamHandler(entry) {
       }
       const task = { kind: 'task', id: randomUUID(), contextId: randomUUID(), status: { state: 'submitted' } }
       tasks.set(task.id, task)
-      setTimeout(() => {
+      timers.set(task.id, setTimeout(() => {
+        timers.delete(task.id)
         if (task.status.state !== 'submitted') return
         task.artifacts = [{ artifactId: randomUUID(), parts: [{ kind: 'text', text: guidance(entry, text) }] }]
         task.status = { state: 'completed' }
-      }, 3000).unref()
+      }, 3000).unref())
       return ok(task)
     }
     if (!['tasks/get', 'tasks/cancel'].includes(method)) return error(-32601, 'Method not found')
@@ -101,6 +103,8 @@ function teamHandler(entry) {
     if (!task) return error(-32001, 'Task not found')
     if (method === 'tasks/cancel') {
       if (task.status.state !== 'submitted') return error(-32002, 'Task cannot be canceled')
+      clearTimeout(timers.get(task.id))
+      timers.delete(task.id)
       task.status = { state: 'canceled' }
     }
     return ok(task)
@@ -121,7 +125,7 @@ export async function serveAgent(entry, { port = 0, token } = {}) {
       return send(401, { error: 'Unauthorized' })
     if (req.method === 'GET' && req.url === cardPath) return send(200, agentCard(entry, server.agentUrl, !!auth))
     if (req.method !== 'POST' || req.url !== '/a2a') return send(404, {})
-    if (req.headers['content-type']?.split(';')[0] !== 'application/json') return send(415, {})
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return send(415, {})
     let id = null
     const error = (code, message) => send(200, { jsonrpc: '2.0', id, error: { code, message } })
     const ok = result => send(200, { jsonrpc: '2.0', id, result })

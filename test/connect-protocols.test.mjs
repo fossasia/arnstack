@@ -123,18 +123,21 @@ test('MCP awaits optional read-only callbacks and validates policy inputs', () =
     ['tools/call', { name: 'duplicates' }],
     ['tools/call', { name: 'codekb', arguments: { query: 'foo' } }],
     ['tools/call', { name: 'policy', arguments: { consumer: 'a' } }],
-    ['tools/call', { name: 'duplicates', arguments: { extra: true } }],
+    ['tools/call', { name: 'duplicates', arguments: { extra: true } }], ['ping'],
   ].map(([method, params], id) => JSON.stringify({
     jsonrpc: '2.0', id: id === 1 ? undefined : id, method, params,
   })).join('\n')
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import { serveMcp } from './bin/connect/protocols.mjs'
     await serveMcp({
-      policy: async (...args) => args, duplicates: async () => [], codekb: async query => [query],
+      policy: async (...args) => args, duplicates: async () => [], codekb: async query => { await new Promise(resolve => setTimeout(resolve, 100)); return [query] },
     })
   `], { input, encoding: 'utf8' })
   assert.equal(child.status, 0, child.stderr)
   const replies = child.stdout.trim().split('\n').map(line => JSON.parse(line))
+  assert.ok(replies.findIndex(r => r.id === 8) < replies.findIndex(r => r.id === 5))
+  replies.sort((a, b) => a.id - b.id)
+  assert.deepEqual(replies.pop(), { jsonrpc: '2.0', id: 8, result: {} })
   assert.ok(replies[1].result.tools.every(tool => tool.annotations.readOnlyHint))
   assert.deepEqual(replies.slice(2, 5).map(r => JSON.parse(r.result.content[0].text)), [['b', 'a'], [], ['foo']])
   assert.deepEqual(replies.slice(5).map(r => r.error.code), [-32602, -32602])
