@@ -46,6 +46,6 @@ if (mode === '--check') {
   const sha = execFileSync('git', ['merge-base', '--', 'HEAD', base], { encoding: 'utf8' }).trim()
   const result = spawnSync('coderabbit', [
     'review', '--agent', '--fresh', '--committed', '--base-commit', sha,
-  ], { env, stdio: ['ignore', 'inherit', 'inherit'], timeout: 600000 })
+  ], { env, stdio: ['ignore', 'inherit', 'inherit'], timeout: 30 * 60_000 })
   if (result.status !== 0) skip('review incomplete or unavailable')
 }
