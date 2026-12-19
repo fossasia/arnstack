@@ -14,6 +14,29 @@ contents match the goal. Trace side effects on existing consumers. For UI
 changes, compare a similar screen and check reuse of established controls and
 patterns. Mention material regression risks and verification gaps in the PR.
 
+## Before the first push for a new PR
+
+After local checks and any required independent review, commit the intended
+changes. From the target checkout run
+`node <file-pr-skill-dir>/scripts/coderabbit.mjs <base-ref>` before opening
+the PR. Resolve the script relative to this skill and use the actual fetched
+target ref (e.g. `upstream/main`). Run automatically when repository rules
+permit sharing the diff with CodeRabbit. Skip if sharing is disallowed.
+
+The helper checks the signed-in Free plan, inactive usage billing and remaining
+included reviews before each run. If skipped, unavailable or rate-limited,
+note the gap and continue without waiting, buying credits or trying another
+account. Never bypass the helper. A skip is not an approval.
+
+Read the findings, verify each against the code and check sibling paths for
+the same bug. Batch confirmed fixes, rerun affected tests and any required
+behavior review, then commit and repeat the helper only for changed code
+(up to three attempts total). Stop on a clean result or a skip. Resolve known
+material defects before publication even if quota runs out. Record any gaps
+in Verification. Reuse the result for the same base and head.
+
+## Scope and PR description
+
 While working or reviewing, you may find problems the task did not ask about.
 Verify each one is real before acting, then handle it by size:
 
