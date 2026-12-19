@@ -219,7 +219,12 @@ The parent normally runs these commands. To reproduce the schedule manually, use
 
 ```sh
 arnstack run BRD.md --goal orders --parallel 2
-arnstack flow plan --goal orders <<'JSON'
+arnstack flow plan --file /private/path/plan.json --goal orders
+```
+
+Save this JSON privately as `plan.json` before running the commands above. Substitute its actual path.
+
+```json
 {
   "design": "Agree on filter parameters and the CSV response first. Use a matching UI fixture until integration.",
   "items": [
@@ -228,7 +233,6 @@ arnstack flow plan --goal orders <<'JSON'
     {"id":"integrate","mode":"build","requirement":"R3","condition":"The dashboard downloads the same rows as the API after retry","after":["api","ui"]}
   ]
 }
-JSON
 ```
 
 The CLI inserts `plan-review`, `review` and `test`. At the start of each round, before its assignments start, `arnstack status --goal orders` can show these successive summaries:
@@ -561,7 +565,12 @@ For example, with `--budget 20000` and 18,500 tokens already recorded, a report 
 The parent normally runs these commands. Use them manually when inspecting or recovering a workflow. Examples assume the default goal. Add `--goal export` throughout for the example above.
 
 ```sh
-arnstack flow plan <<'JSON'
+arnstack flow plan --file /private/path/plan.json
+```
+
+Save this JSON privately as `plan.json` before running the commands above. Substitute its actual path.
+
+```json
 {
   "design": "Share a CSV formatter with the filtered orders endpoint.",
   "items": [
@@ -569,7 +578,6 @@ arnstack flow plan <<'JSON'
     {"id":"download","mode":"design","requirement":"R2","condition":"Export only the filtered rows","after":["format"]}
   ]
 }
-JSON
 ```
 
 The initial plan accepts 1–100 implementation items. Each needs a unique ID, requirement and condition. Use `build` (default), `debug`, `design` or `team-lead`. The CLI reserves `plan-review`, `review` and `test`. In this example, the first actionable ID is `plan-review`.
