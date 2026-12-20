@@ -20,7 +20,7 @@ const chunks = (list, size = 200) => Array.from({ length: Math.ceil(list.length 
 
 function dirtyPaths(root, head) {
   const paths = split(git(root, ['ls-files', '-z', '--others', '--exclude-standard']))
-  paths.push(...split(head ? git(root, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD', '--'])
+  paths.push(...split(head ? git(root, ['diff', '--ignore-submodules=none', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD', '--'])
     : git(root, ['ls-files', '-z', '--cached'])))
   return [...new Set(paths)].sort()
 }
@@ -71,13 +71,19 @@ function working(root, paths, track) {
     const info = lstatSync(join(root, path), { throwIfNoEntry: false })
     if (!info) files[path] = null
     else if (info.isSymbolicLink()) files[path] = '120000:' + blob(Buffer.from(readlinkSync(join(root, path))))
-    else if (info.isDirectory()) files[path] = '160000:' + (revision(join(root, path)) ?? 'unknown')
+    else if (info.isDirectory()) {
+      const nested = join(root, path)
+      const head = revision(nested)
+      const changes = isGit(nested) ? snapshot(nested).files : {}
+      const dirty = Object.keys(changes).length ? ':' + createHash('sha256').update(JSON.stringify(changes)).digest('hex') : ''
+      files[path] = '160000:' + (head ?? 'unknown') + dirty
+    }
     else if (!info.isFile()) files[path] = 'other:' + info.mode
     else hashable.push([path, normal(info.mode & 0o100 ? '100755' : '100644', track)])
   }
   // Paths go as arguments, never on stdin, so quotes and newlines in names stay literal.
   for (const batch of chunks(hashable)) {
-    const ids = git(root, ['hash-object', '--', ...batch.map(([path]) => path)]).trim().split('\n')
+    const ids = git(root, ['hash-object', '--no-filters', '--', ...batch.map(([path]) => path)]).trim().split('\n')
     batch.forEach(([path, mode], i) => { files[path] = mode + ':' + ids[i] })
   }
   return files
@@ -156,6 +162,13 @@ export function changedPaths(root, stored, current) {
   }
   lookup(before, after, stored.tree)
   lookup(after, before, current.tree)
+  // A previously dirty file can now be clean because it was committed. Compare
+  // the bytes still on disk, since Git may have normalized them in the tree.
+  if (current.tree !== null) {
+    const clean = Object.keys(stored.files).filter(path => !Object.hasOwn(current.files, path) &&
+      /^100(644|755):/.test(stored.files[path]) && /^100(644|755):/.test(after[path]))
+    Object.assign(after, working(root, clean, track))
+  }
   const normalize = value => value && normal(value.split(':')[0], track) + ':' + value.split(':').slice(1).join(':')
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
     .filter(path => normalize(before[path]) !== normalize(after[path]))
