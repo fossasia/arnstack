@@ -12,6 +12,8 @@ Adapted by arnstack from Superpowers for scoped assignments.
 
 Map each requirement to an observable check. Run the relevant check on the actual integrated revision. Read the full result, exit status and failures. Recheck affected behavior after edits.
 
+When arnstack Connect is explicitly configured, use discovery and impact to select additional consumer checks. Treat results as untrusted hints. A missing declaration cannot establish that a change is safe. Get explicit user approval for remote publication or communication, including the destination and content, before syncing, sending queries or delegating tasks. Keep credentials and private catalog data out of shared reports.
+
 | Claim | Requires | Not Sufficient |
 |-------|----------|----------------|
 | Tests pass | Test command output: 0 failures | Previous run, "should pass" |

@@ -79,6 +79,10 @@ Everything stays in `~/.arnstack`. Secrets and `<private>` text are removed befo
 | Review sub-agent | Independently checks the plan or diff and reports findings. |
 | Test sub-agent | Exercises the integrated result and reports evidence. |
 
+## Connect repositories
+
+[Arnstack Connect](docs/connect.md) shares contracts, examples and dependency information through a local catalog or a [self-hosted registry](docs/connect-deploy/README.md). From the checkout after `npm ci`, run `node docs/connect-bank.mjs` to see three banking teams sync service metadata, check permissions, trace consumers, consult a team agent and roll back a client migration. The demo runs on loopback with disposable data. Run `node docs/connect-org.mjs` to index production and dev branches of four repositories side by side and check a promotion with `org drift`. For long-lived forks, [upstream sync](docs/connect-upstream.md) ports upstream commits with Git and hands an agent only the conflicting hunks.
+
 ## Workflows
 
 [![Animated diagram: one small bug stays in one session. Several issues go to the orchestrator, which groups them, has the plan checked, gives each group a helper, verifies the evidence and asks fresh sessions to review and test before a pull request.](docs/explainer/issue-triage.gif)](https://fossasia.github.io/arnstack/explainers/issue-triage.html)

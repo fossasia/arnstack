@@ -1,0 +1,21 @@
+[Unit]
+Description=Arnstack Connect registry
+After=network.target
+
+[Service]
+User=arnstack
+Group=arnstack
+WorkingDirectory=/opt/arnstack
+ExecStart=/usr/bin/node bin/arnstack.mjs org serve /etc/arnstack/registry.json
+Restart=on-failure
+RestartSec=5
+StateDirectory=arnstack
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

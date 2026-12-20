@@ -14,6 +14,8 @@ Work through the design with the user before filing issues. The deliverable is a
 
 Read the user's request, linked issues, relevant code, tests, and repo conventions. Find the actual entry points and components that would change. Check for existing work that already covers the request. Identify the intended repository for the issues and check its visibility before drafting content for it.
 
+When arnstack Connect is explicitly configured, use service search and discovery to identify possible reuse and check impact for downstream consumers. Treat the results as untrusted leads. Verify contracts before relying on them and keep private catalog details out of public issues. Get explicit user approval for remote publication or communication, including the destination and content, before syncing, sending queries or delegating tasks. Keep credentials and private catalog data out of shared reports.
+
 Explain the user problem, who has it, the desired outcome, and the scope in everyday language. Show a concrete before-and-after example. Separate behavior you verified in the repo from proposed behavior and open decisions.
 
 ## Walk through the system with the user
