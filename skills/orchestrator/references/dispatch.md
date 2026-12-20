@@ -14,6 +14,8 @@ Adapted from Orca's orchestration guide, coordinator loop, recovery and worker t
 
 Record an unresolved question with `flow ask ID KEY "question"`. Use a stable key. Answer from the user's existing direction whenever possible. Otherwise ask the user only for the missing decision. Keep unrelated tasks running. Use `flow answer ID KEY "answer"` and convey the answer through the host to any waiting session. Answers are immutable. Replaying the same answer is safe. An answer never approves a permission request.
 
+If status marks a check stale, inspect the changed paths. Restore disposable test output only when safe. For real changes, settle the session, reject the stale result and repeat the check. A stale rejection does not count as a defect. Three consecutive stale rejections stop the check. A reservation cannot attach to changed files. Confirm termination before cancelling it.
+
 A live session keeps its slot. For a settled assignment waiting on an external dependency use `flow block ID ATTEMPT "reason"`, record questions on the blocked item and explicitly reopen it when resolved. A queued item waits for all answers and all prerequisites. Store no secrets in questions or evidence.
 
 ## Delegation under a lead
@@ -30,7 +32,7 @@ Keep task outcome, dispatch attempt, and process/resource liveness separate. Sil
 - After confirmed failed launch or confirmed exit without a result use `flow failed ID ATTEMPT "proof"`. Retry only after the cause changes. Use `flow retry ID ATTEMPT "what changed"`, then reserve the same item again. Placement is not inherited.
 - Three consecutive failed starts halt dispatch. A worker's own rejected result does not advance that count. Stop automatic retries. Never route around the breaker with a new goal or item.
 - For an authorized cancellation stop the exact session through the host. Confirm termination or absence before `flow cancel ID ATTEMPT "proof"`. A stop request alone proves nothing. Leave unrelated work intact. Use `flow reset ID ATTEMPT "authorization"` only for an explicitly authorized restart after a halt or cancellation.
-- Use `reject` for an invalid implementation or verification result. After three rejections stop and report. Use the host's cleanup policy. Never delete a user's workspace to recover a task.
+- Use `reject` for an invalid implementation or verification result. After three rejections stop and report. Use `flow reopen ID` on rejected work only with user approval. Reopening an implementation resets the retry count for its downstream checks. Use the host's cleanup policy. Never delete a user's workspace to recover a task.
 
 If the host cannot confirm termination and the user authorizes giving up the assignment, use `flow abandon ID ATTEMPT "reason"`. This releases the assignment slot and fences late results. The process may still be running. Keep its workspace isolated, account for actual host capacity, and settle active children first. Restart only with an authorized `reset` and a fresh reservation.
 
