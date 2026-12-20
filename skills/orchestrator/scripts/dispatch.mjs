@@ -190,6 +190,7 @@ export function compact(run) {
   const busy = run.items.filter(active)
   const free = exhausted(run) ? 0 : Math.max(0, run.parallel - busy.length)
   const reconcile = busy.filter(i => ['unknown', 'launching'].includes(i.status)).map(i => i.id)
+  const stale = busy.filter(i => i.stale).map(i => ({ id: i.id, attempt: i.attempt, changed: i.stale }))
   const questions = run.items.flatMap(i => pending(i).map(d => i.id + '/' + d.key))
   const blocked = run.items.filter(i => ['blocked', 'rejected', 'failed', 'halted', 'cancelled', 'abandoned'].includes(i.status))
   const recommendations = { failed: 'check cause before retry', halted: 'request restart authorization',
@@ -215,6 +216,7 @@ export function compact(run) {
     active: busy.map(({ id, handle, attempt, status, request }) => ({ id, handle, attempt, status, request })),
     ...(outstanding.length && { resources: outstanding }),
     ...(reconcile.length && { reconcile }),
+    ...(stale.length && { stale }),
     blocked: blocked.map(i => i.id),
     ...(blocked.length && { reasons: blocked.map(i => [i.id, i.status, recommendations[i.status]]) }),
     ...(questions.length && { questions }),
