@@ -45,7 +45,8 @@ const limits = {
 // Private directories and locked JSON files
 
 function ensurePrivateDir(path) {
-  if (!existsSync(path)) mkdirSync(path, { mode: 0o700 })
+  // Another session may create the folder at the same moment; only that case is ignored.
+  try { mkdirSync(path, { mode: 0o700 }) } catch (error) { if (error.code !== 'EEXIST') throw error }
   const stat = lstatSync(path)
   if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
     throw Error(`Expected a private directory at ${path} (mode 700).`)
@@ -67,8 +68,10 @@ export function readJson(path, fallback) {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (!stat) return fallback
   if (!stat.isFile()) throw Error('Expected a regular arnstack memory file.')
+  // Read errors (such as permissions) propagate; only unparseable content is quarantined.
+  const text = readFileSync(path, 'utf8')
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    return JSON.parse(text)
   } catch {
     // Keep a corrupt file for inspection rather than silently losing it, then start fresh.
     try { renameSync(path, path + '.corrupt-' + Date.now()) } catch {}
@@ -84,9 +87,30 @@ function alive(pid) {
   try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' }
 }
 
-// Writers hold a lock for milliseconds. A lock is stale when its owner process is gone or it is older
-// than 3 s. Stale locks are taken over by renaming them away, so two waiters cannot both break the same lock.
+// Writers hold a lock for milliseconds. A lock is stale when its owner process is gone, or when it has no
+// owner file for more than 3 s (a writer that crashed between creating the lock and naming itself).
+// A lock whose owner is alive is kept regardless of age, up to one hour, which only guards against a
+// reused process id. An owner file that cannot be read for another reason is inconclusive and kept.
+// Stale locks are taken over by renaming them away, so two waiters cannot both break the same lock.
 // Hooks never wait long: after maxWait the write is skipped (fail open) rather than stalling the agent.
+const ownerless = 3000
+const ceiling = 60 * 60 * 1000
+
+function lockIsStale(lock) {
+  const stat = statSync(lock)
+  const age = Date.now() - stat.mtimeMs
+  if (!stat.isDirectory()) return true
+  if (age > ceiling) return true
+  let text
+  try {
+    text = readFileSync(join(lock, 'owner'), 'utf8')
+  } catch (error) {
+    return error.code === 'ENOENT' && age > ownerless
+  }
+  let owner
+  try { owner = JSON.parse(text) } catch { return false }
+  return !alive(owner?.pid)
+}
 function acquire(lock, maxWait) {
   const token = randomUUID()
   const started = Date.now()
@@ -98,18 +122,8 @@ function acquire(lock, maxWait) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
       let stale = false
-      try {
-        const stat = statSync(lock)
-        const age = Date.now() - stat.mtimeMs
-        if (!stat.isDirectory()) stale = true
-        else {
-          let owner = null
-          try { owner = JSON.parse(readFileSync(join(lock, 'owner'), 'utf8')) } catch {}
-          stale = age > 3000 || (owner && age > 200 && !alive(owner.pid))
-        }
-      } catch {
-        continue
-      }
+      // If the lock cannot be inspected (it may have just been released), treat it as busy for this round.
+      try { stale = lockIsStale(lock) } catch {}
       if (stale) {
         const grave = lock + '.stale-' + token
         try { renameSync(lock, grave); rmSync(grave, { recursive: true, force: true }) } catch {}
@@ -224,10 +238,23 @@ const secretRules = [
 ]
 const placeholder = /\b(?:example|placeholder|redacted|changeme|dummy|sample|x{4,})\b|\byour[_-]?(?:api[_-]?)?(?:key|token|secret|password)/i
 
+// Replaces every <private>…</private> block, and an unclosed one through the end, in one linear pass.
+function stripPrivateBlocks(text) {
+  const lower = text.toLowerCase()
+  let out = ''
+  let at = 0
+  while (true) {
+    const open = lower.indexOf('<private>', at)
+    if (open < 0) return out + text.slice(at)
+    out += text.slice(at, open) + '[private]'
+    const close = lower.indexOf('</private>', open + 9)
+    if (close < 0) return out
+    at = close + 10
+  }
+}
+
 export function stripPrivate(text) {
-  return String(text ?? '')
-    .replace(/<private>[\s\S]*?<\/private>/gi, '[private]')
-    .replace(/<private>[\s\S]*$/i, '[private]')
+  return stripPrivateBlocks(String(text ?? ''))
     .replace(/<arnstack-memory>[\s\S]*?<\/arnstack-memory>/gi, '')
     .replace(/<hook_context>[\s\S]*?<\/hook_context>/gi, '')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
@@ -356,9 +383,15 @@ const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.
 
 export function excluded(root, config) {
   return (config.excludePaths ?? []).some(prefix => {
-    let p = String(prefix).replace(/^~(?=$|[\\/])/, homedir()).replace(/[\\/]+$/, '')
-    if (!p || !/^([\\/]|[A-Za-z]:)/.test(p)) return false
+    let p = String(prefix).replace(/^~(?=$|[\\/])/, homedir())
+    if (!/^([\\/]|[A-Za-z]:)/.test(p)) return false
+    // Keep filesystem roots ("/", "C:\\") intact; trim trailing separators from everything else.
+    p = /^([\\/]+|[A-Za-z]:[\\/]*)$/.test(p) ? p : p.replace(/[\\/]+$/, '')
     try { p = realpathSync(p) } catch {}
+    if (/^([\\/]|[A-Za-z]:[\\/]?)$/.test(p)) {
+      // A root exclusion covers every path on that root.
+      return process.platform === 'win32' ? root.toLowerCase().startsWith(p.slice(0, 2).toLowerCase()) : root.startsWith('/')
+    }
     return samePath(root, p) || samePath(root.slice(0, p.length + 1), p + sep)
   })
 }

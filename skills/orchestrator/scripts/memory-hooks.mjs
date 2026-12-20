@@ -150,6 +150,13 @@ function target(input, config) {
 }
 
 // "/compact" or "/my-plugin:run" is a command; "/tmp is full" names an existing path and is a real prompt.
+export function keepPrompts(prompts, cap) {
+  if (prompts.length <= cap) return prompts
+  const head = Math.min(3, Math.floor(cap / 2))
+  const tail = cap - head
+  return [...prompts.slice(0, head), ...prompts.slice(prompts.length - tail)]
+}
+
 export function isSlashCommand(prompt) {
   const match = String(prompt).match(/^\s*(\/[A-Za-z][\w:-]*)(?=\s|$)/)
   return !!match && !existsSync(match[1])
@@ -215,13 +222,16 @@ export function handleEvent(agent, event, input, config = readConfig()) {
       updateSession(where.dir, key, s => {
         if (captured) {
           const prompts = [...(s.prompts ?? []), { at: now(), text }]
-          // Keep the first intents (the goal) and the latest ones (where the work is now).
-          s.prompts = prompts.length > config.promptsPerSession
-            ? [...prompts.slice(0, 3), ...prompts.slice(-(config.promptsPerSession - 3))]
-            : prompts
+          // Keep the first intents (the goal) and the latest ones (where the work is now), never more than the cap.
+          s.prompts = keepPrompts(prompts, config.promptsPerSession)
         }
         s.injected = [...new Set([...(s.injected ?? []), ...extra.ids])].slice(-200)
-        if (pending.length) delete s.pending
+        // Only notes that were shown (now or earlier in the session) leave the pending list; the rest wait.
+        if (Array.isArray(s.pending)) {
+          const shown = new Set([...(s.injected ?? []), ...extra.ids])
+          s.pending = s.pending.filter(id => !shown.has(id))
+          if (!s.pending.length) delete s.pending
+        }
       }, config)
       if (where.project && captured) touchProject(where.project, { lastIntent: oneLine(text, 140), agents: [agent] })
     })
@@ -281,11 +291,31 @@ export function handleEvent(agent, event, input, config = readConfig()) {
 }
 
 // Daily store maintenance runs in a detached process, so session-end hooks (3 s in Codex) return at once.
+// last-compact.json records a completed run and is written only after it succeeds. A separate claim in
+// maintenance.json keeps two sessions from starting it together; it is released on failure, and a claim
+// older than 10 minutes is treated as abandoned, so a later session can retry.
+const day = 24 * 60 * 60 * 1000
+const claimTimeout = 10 * 60 * 1000
+
+function claimMaintenance() {
+  let claimed = false
+  updateJson(globalDir(), 'maintenance.json', current => {
+    const at = Date.parse(current?.claimedAt ?? 0)
+    if (at && Date.now() - at < claimTimeout) return undefined
+    claimed = true
+    return { claimedAt: now(), pid: process.pid }
+  })
+  return claimed
+}
+
+function releaseMaintenance() {
+  try { rmSync(join(globalDir(), 'maintenance.json'), { force: true }) } catch {}
+}
+
 function scheduleMaintenance() {
-  const stamp = join(globalDir(), 'last-compact.json')
-  const last = readJson(stamp, {})?.at
-  if (last && Date.now() - Date.parse(last) < 24 * 60 * 60 * 1000) return
-  updateJson(globalDir(), 'last-compact.json', () => ({ at: now() }))
+  const last = readJson(join(globalDir(), 'last-compact.json'), {})?.at
+  if (last && Date.now() - Date.parse(last) < day) return
+  if (!claimMaintenance()) return
   if (process.env.ARNSTACK_MEMORY_INLINE_MAINTENANCE === '1') {
     runMaintenance()
     return
@@ -293,16 +323,24 @@ function scheduleMaintenance() {
   try {
     const script = fileURLToPath(new URL('./memory-hook.mjs', import.meta.url))
     const child = spawn(process.execPath, [script, '--maintain'], { detached: true, stdio: 'ignore', windowsHide: true })
-    child.on('error', logError)
+    child.on('error', error => { logError(error); releaseMaintenance() })
     child.unref()
-  } catch (error) { logError(error) }
+  } catch (error) {
+    logError(error)
+    releaseMaintenance()
+  }
 }
 
 export function runMaintenance() {
   try {
     compactMemory()
     refreshSnapshots()
-  } catch (error) { logError(error) }
+    updateJson(globalDir(), 'last-compact.json', () => ({ at: now() }))
+  } catch (error) {
+    logError(error)
+  } finally {
+    releaseMaintenance()
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +411,10 @@ export function refreshSnapshots() {
     const integrations = asMap(readJson(join(globalDir(), 'integrations.json'), {}))
     const steering = integrations.kiro?.steering
     if (typeof steering === 'string' && existsSync(steering)) {
-      writeUserFile(steering, kiroSteering(snapshotText() || '<arnstack-memory>\nNo memory yet.\n</arnstack-memory>'), { mode: 0o600, backup: false })
+      const body = readConfig().enabled
+        ? (snapshotText() || '<arnstack-memory>\nNo memory yet.\n</arnstack-memory>')
+        : 'Arnstack memory is paused. Nothing is shared until it is turned on again.'
+      writeUserFile(steering, kiroSteering(body), { mode: 0o600, backup: false })
     }
   } catch (error) { logError(error) }
 }

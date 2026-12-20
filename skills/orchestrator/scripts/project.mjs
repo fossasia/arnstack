@@ -6,6 +6,7 @@ import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
 import { validateRole } from './routing.mjs'
 import { containsSecret, learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
+import { excluded, readConfig } from './memory-store.mjs'
 
 const base = join(homedir(), '.arnstack')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -241,7 +242,10 @@ export function recall(root, state) {
         .map(n => ({ ...n, scope }))
     } catch { return [] }
   }
-  if (state?.learning !== 'off') notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
+  // Notes follow the memory switches: nothing while memory is paused, no project notes for excluded paths.
+  const memory = readConfig()
+  if (!memory.enabled) return learned
+  if (state?.learning !== 'off' && !excluded(root, memory)) notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
   notes.push(...load(join(base, 'global', 'notes.json'), 'global').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
   const picked = notes
     .sort((a, b) => (b.pinned - a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))

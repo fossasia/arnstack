@@ -18,6 +18,7 @@ import {
   neutralize, now, oneLine, projectSettings, rank, readConfig, readJson, redact, resolveProject, setConfig, shortId,
   similarity, tokens, updateJson,
 } from './memory-store.mjs'
+import { revision } from './project.mjs'
 
 export const noteKinds = ['decision', 'context', 'preference', 'fact', 'todo', 'summary', 'lesson']
 const kindWeight = { preference: 1.3, decision: 1.25, lesson: 1.2, fact: 1.1, todo: 1.05, context: 1, summary: 0.9 }
@@ -100,6 +101,15 @@ export function projectVisible(id, root, config = readConfig()) {
   return settings?.learning !== 'off'
 }
 
+// Learned facts follow the same rule as flow briefs (recallContext in learning.mjs): a fact tied to an
+// earlier commit is left out once HEAD has moved, until it is verified again for the current revision.
+export function currentFacts(root, settings) {
+  const learned = Object.entries(asMap(settings?.learned)).filter(([, f]) => f && typeof f.value === 'string')
+  if (!learned.length) return []
+  const head = root ? revision(root) : null
+  return learned.filter(([, f]) => !(head && f.revision && f.revision !== head))
+}
+
 // ---------------------------------------------------------------------------
 // Notes
 
@@ -128,7 +138,8 @@ export function addNote({ text, scope = 'project', kind = 'context', tags = [], 
     const items = asItems(current)
     const duplicate = items.find(n => n.kind === kind && similarity(n.text, clean) >= 0.8)
     if (duplicate) {
-      duplicate.text = clean
+      // Automatic notes never replace a user's wording or gain user authority.
+      if (origin === 'user' || duplicate.origin !== 'user') duplicate.text = clean
       duplicate.updatedAt = now()
       duplicate.tags = [...new Set([...(duplicate.tags ?? []), ...cleanTags])].slice(0, 8)
       duplicate.pinned = duplicate.pinned || pin
@@ -189,7 +200,7 @@ export function sessionKey(agent, sessionId) {
 
 export function updateSession(dir, key, mutate, config = readConfig()) {
   let session
-  let folded = []
+  let overflow = []
   updateJson(dir, 'sessions.json', current => {
     const items = asItems(current)
     session = items.find(s => s.id === key)
@@ -199,16 +210,41 @@ export function updateSession(dir, key, mutate, config = readConfig()) {
     }
     mutate(session)
     session.updatedAt = now()
-    const overflow = items.length - config.sessionsPerProject
-    if (overflow > 0) {
-      items.sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
-      folded = items.splice(0, overflow)
+    const extra = items.length - config.sessionsPerProject
+    if (extra > 0) {
+      overflow = [...items].sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt)).slice(0, extra).map(x => structuredClone(x))
     }
     return { items }
   }, { items: [] })
-  // Fold outside the sessions lock so two locks are never held at once.
-  if (folded.length) updateJson(dir, 'rollup.json', rollup => foldSessions(asMap(rollup), folded), {})
+  if (overflow.length) {
+    // A failed fold leaves the sessions in place; the next update retries it.
+    try { foldInto(dir, overflow) } catch {}
+  }
   return session
+}
+
+const foldKey = s => `${s.id}@${s.startedAt}`
+
+// Moves sessions into the rollup in two steps, each under its own lock: first record them in the rollup
+// (idempotent, keyed by session and start time), then remove from sessions.json only the sessions the rollup
+// now holds and that have not changed since. A failure between the steps is repaired by the next fold
+// without counting any session twice.
+export function foldInto(dir, sessions) {
+  let foldedKeys = new Set()
+  updateJson(dir, 'rollup.json', rollup => {
+    const next = foldSessions(asMap(rollup), sessions)
+    foldedKeys = new Set(next.foldedKeys)
+    return next
+  }, {})
+  const snapshot = new Map(sessions.map(s => [foldKey(s), s.updatedAt]))
+  let removed = 0
+  updateJson(dir, 'sessions.json', current => {
+    const items = asItems(current)
+    const kept = items.filter(s => !(foldedKeys.has(foldKey(s)) && snapshot.get(foldKey(s)) === s.updatedAt))
+    removed = items.length - kept.length
+    return removed ? { items: kept } : undefined
+  }, { items: [] })
+  return removed
 }
 
 // Extractive compaction of older sessions: keep counts and highlights, drop the rest.
@@ -217,7 +253,11 @@ export function foldSessions(rollup, sessions) {
   out.terms = asMap(out.terms)
   out.files = asMap(out.files)
   if (!Array.isArray(out.highlights)) out.highlights = []
+  const seen = new Set(Array.isArray(out.foldedKeys) ? out.foldedKeys : [])
   for (const s of sessions) {
+    // Folding is idempotent: a session already in the rollup is never counted again.
+    if (seen.has(foldKey(s))) continue
+    seen.add(foldKey(s))
     out.sessions++
     out.since = out.since && out.since < s.startedAt ? out.since : s.startedAt
     out.until = !out.until || out.until < s.updatedAt ? s.updatedAt : out.until
@@ -234,6 +274,7 @@ export function foldSessions(rollup, sessions) {
   out.terms = top(out.terms, 40)
   out.files = top(out.files, 30)
   out.highlights = out.highlights.slice(-20)
+  out.foldedKeys = [...seen].slice(-2000)
   out.updatedAt = now()
   return out
 }
@@ -311,7 +352,7 @@ function collectDocuments(scope, cwd) {
       add({ type: 'session', id: s.id, project: label, text: sessionText(s), at: s.updatedAt, agent: s.agent, boost })
     }
     for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: `${l.rule} (${l.cause})`, at: l.observedAt, boost })
-    for (const [key, f] of Object.entries(asMap(settings?.learned))) {
+    for (const [key, f] of currentFacts(info.root, settings)) {
       add({ type: 'fact', id: key, project: label, text: `${key}: ${f.value}`, at: f.observedAt, boost })
     }
     const rollup = readJson(join(dir, 'rollup.json'), null)
@@ -420,7 +461,7 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), config =
     injected.push(...shown.slice(0, count).map(n => n.id))
     const settings = projectSettings(project)
     const learned = [
-      ...Object.entries(asMap(settings?.learned)).map(([k, f]) => `- [fact] ${safe(k, 64)}: ${safe(f?.value, 160)}`),
+      ...currentFacts(project.root, settings).map(([k, f]) => `- [fact] ${safe(k, 64)}: ${safe(f?.value, 160)}`),
       ...(Array.isArray(settings?.lessons) ? settings.lessons : []).slice(-6).map(l => `- [lesson] ${safe(l?.rule, 200)}`),
     ]
     out.section('### Verified facts and lessons', learned, 8)
@@ -531,10 +572,16 @@ export function mergeDuplicates(notes) {
     }
     if (twin >= 0) {
       const k = kept[twin]
-      k.hits = (k.hits ?? 0) + (n.hits ?? 0)
-      k.pinned = k.pinned || n.pinned
-      if (n.origin === 'user') k.origin = 'user'
-      k.tags = [...new Set([...(k.tags ?? []), ...(n.tags ?? [])])].slice(0, 8)
+      // The user's note survives a merge with an automatic one, keeping its own text and origin.
+      if (n.origin === 'user' && k.origin !== 'user') {
+        kept[twin] = { ...n, updatedAt: k.updatedAt > n.updatedAt ? k.updatedAt : n.updatedAt }
+        sets[twin] = set
+      }
+      const survivor = kept[twin]
+      const other = survivor === k ? n : k
+      survivor.hits = (k.hits ?? 0) + (n.hits ?? 0)
+      survivor.pinned = !!(k.pinned || n.pinned)
+      survivor.tags = [...new Set([...(survivor.tags ?? []), ...(other.tags ?? [])])].slice(0, 8)
       merged++
     } else {
       kept.push(n)
@@ -565,15 +612,7 @@ export function compactMemory({ dryRun = false } = {}) {
     const count = readSessions(dir).length
     if (count > limit) {
       report.foldedSessions += count - limit
-      if (!dryRun) {
-        let old = []
-        updateJson(dir, 'sessions.json', current => {
-          const items = asItems(current).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-          old = items.slice(limit)
-          return { items: items.slice(0, limit) }
-        }, { items: [] })
-        if (old.length) updateJson(dir, 'rollup.json', rollup => foldSessions(rollup, old), {})
-      }
+      if (!dryRun) foldInto(dir, readSessions(dir).slice(limit))
     }
   }
   const workspace = readWorkspace()
@@ -622,8 +661,8 @@ export function wipe({ scope, cwd }) {
     }
   }
   // --global clears cross-project notes and loose sessions; the project index goes only with --all.
-  if (scope === 'global') drop(globalDir(), f => /^(notes|sessions)\.json(\.corrupt-\d+)?$/.test(f))
-  if (scope === 'all') drop(globalDir(), f => /^(notes|sessions|workspace|last-compact)\.json(\.corrupt-\d+)?$|^hook-errors\.log$/.test(f))
+  if (scope === 'global') drop(globalDir(), f => /^(notes|sessions|rollup)\.json(\.corrupt-\d+)?$/.test(f))
+  if (scope === 'all') drop(globalDir(), f => /^(notes|sessions|rollup|workspace|last-compact)\.json(\.corrupt-\d+)?$|^hook-errors\.log$/.test(f))
   return { wiped: scope, removed: removed.length }
 }
 
@@ -646,7 +685,45 @@ export function exportMemory({ cwd, format = 'md', scope = 'all' }) {
       projects,
     }, null, 2)
   }
-  return buildContext({ cwd, budget: 200000 }).text
+  return exportMarkdown({ cwd, scope })
+}
+
+// Markdown export reads only the pools that the scope selects, like the JSON export.
+function exportMarkdown({ cwd, scope }) {
+  const lines = [`# Arnstack memory export (${scope})`, '', `Exported ${now()}.`]
+  const noteList = notes => notes.length ? notes.map(n => `- [${oneLine(n.kind, 20)}${n.pinned ? ', pinned' : ''}] ${oneLine(n.text, 1000)} (${shortDate(n.updatedAt)}, id ${n.id})`) : ['- (none)']
+  const sessionList = sessions => sessions.length ? sessions.map(s => {
+    const prompts = (Array.isArray(s.prompts) ? s.prompts : []).map(p => `"${oneLine(p?.text, 280)}"`).join('; ')
+    return `- ${shortDate(s.updatedAt)} · ${oneLine(s.agent, 20)}${prompts ? ` · ${prompts}` : ''}${s.summaryHead ? ` · summary: ${oneLine(s.summaryHead, 240)}` : s.outcome ? ` · outcome: ${oneLine(s.outcome, 400)}` : ''}`
+  }) : ['- (none)']
+  if (scope !== 'project') {
+    const prefRules = readJson(join(base(), 'preferences.json'), { rules: [] })?.rules
+    lines.push('', '## Global', '', '### Preferences', ...(Array.isArray(prefRules) && prefRules.length
+      ? prefRules.filter(r => typeof r?.rule === 'string').map(r => `- ${oneLine(r.rule, 400)}`) : ['- (none)']))
+    lines.push('', '### Notes', ...noteList(readNotes(globalDir())))
+    lines.push('', '### Sessions outside projects', ...sessionList(readSessions(globalDir())))
+  }
+  const workspace = readWorkspace()
+  const current = resolveProject(cwd)
+  const ids = scope === 'global' ? [] : scope === 'project'
+    ? [current?.id].filter(Boolean) : Object.keys(workspace)
+  if (scope === 'project' && !ids.length) throw Error('No project here.')
+  for (const id of ids) {
+    const dir = join(base(), 'projects', id)
+    const profile = readJson(join(dir, 'profile.json'), null)
+    const root = profile?.root ?? workspace[id]?.root ?? current?.root ?? id
+    lines.push('', `## Project: ${oneLine(profile?.name ?? workspace[id]?.name ?? id, 80)} (${root})`)
+    if (profile) {
+      const facts = [profile.stack?.length && `stack ${profile.stack.join(', ')}`, profile.remote && `remote ${profile.remote}`,
+        profile.description && `about: ${profile.description}`].filter(Boolean)
+      if (facts.length) lines.push('', ...facts.map(f => `- ${oneLine(f, 400)}`))
+    }
+    lines.push('', '### Notes', ...noteList(readNotes(dir)))
+    lines.push('', '### Sessions', ...sessionList(readSessions(dir)))
+    const rollup = readJson(join(dir, 'rollup.json'), null)
+    if (rollup?.sessions) lines.push('', `### Older history`, `- ${Number(rollup.sessions) || 0} earlier sessions since ${shortDate(rollup.since)}`)
+  }
+  return lines.join('\n') + '\n'
 }
 
 export function status(cwd) {
@@ -725,6 +802,8 @@ export async function memoryCommand([action, ...args], { cwd = process.cwd() } =
     const { values } = parseArgs({ args, options: { budget: { type: 'string' }, query: { type: 'string' } } })
     const budget = values.budget ? Number(values.budget) : undefined
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 500 || budget > 200000)) throw Error('Choose --budget from 500 to 200000.')
+    // A paused memory injects nothing and writes nothing.
+    if (!readConfig().enabled) return { text: '(Memory is paused.)' }
     const { project } = scopeFor(cwd)
     if (project) touchProject(project)
     const main = buildContext({ cwd, budget })
@@ -759,7 +838,14 @@ export async function memoryCommand([action, ...args], { cwd = process.cwd() } =
       if (!Object.hasOwn(defaultConfig, key)) throw Error('Unknown memory setting.')
       return { [key]: readConfig()[key] }
     }
-    return { config: { ...defaultConfig, ...setConfig(key, value) } }
+    const config = { ...defaultConfig, ...setConfig(key, value) }
+    // Pausing memory (or changing what is excluded) rewrites the Kiro steering snapshot right away,
+    // independent of the hooks, which return early while memory is paused.
+    if (['enabled', 'excludePaths'].includes(key)) {
+      const { refreshSnapshots } = await import('./memory-hooks.mjs')
+      refreshSnapshots()
+    }
+    return { config }
   }
   if (action === 'status') return status(cwd)
   if (action === 'export') {
