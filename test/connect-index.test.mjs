@@ -302,3 +302,24 @@ test('known contract routes resolve across teams without claiming third party UR
   assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => e.line), [1])
   assert.deepEqual(result.entries[0].consumes, ['accounts'])
 })
+
+test('calls to internal domains resolve while third party hosts stay unclaimed', async t => {
+  const save = fixture(t)
+  save('client/app.ts', [
+    'fetch("https://accounts.bank.example/balances/1")', 'fetch("http://accounts.svc.cluster.local:8080/balances/2")',
+    'fetch("https://ledger.corp.internal/balances/3")', 'fetch("http://10.2.0.7:8080/balances/4")',
+    'fetch("https://api.payments-vendor.com/balances/5")', 'fetch("https://bank.example.evil.com/balances/6")',
+    'fetch("http://8.8.8.8/balances/7")', 'fetch("https://BANK.EXAMPLE./balances/8")',
+  ].join('\n'))
+  const known = [{ ...accounts, contract: 'GET /balances/{id} returns amount' }]
+  const config = save('org.json', { internalHosts: ['bank.example'], repositories: [{ path: 'client', ...accounts, id: 'client' }] })
+  const result = await indexServices(config, { known })
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => e.line), [1, 2, 3, 4, 8])
+  assert.deepEqual(result.entries[0].consumes, ['accounts'])
+  // Without the setting the org's own public domain is treated like any third party.
+  const plain = await indexServices(save('plain.json', { repositories: [{ path: 'client', ...accounts, id: 'client' }] }), { known })
+  assert.deepEqual(plain.evidence.filter(e => e.kind === 'http').map(e => e.line), [2, 3, 4])
+  for (const internalHosts of ['bank.example', ['https://bank.example'], ['bank example'], [7]])
+    await assert.rejects(indexServices(save('bad.json', { internalHosts, repositories: [{ path: 'client', ...accounts, id: 'client' }] })),
+      /Expected internalHosts to list domain names/)
+})

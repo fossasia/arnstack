@@ -11,6 +11,29 @@ const excluded = /^(?:\.|node_modules$|vendor$|target$|build$|dist$|coverage$|__
 const source = /\.(?:[cm]?[jt]sx?|py|go|java|kt|rs|rb|cs|php|sql|prisma)$/
 const methodName = /^(GET|PUT|POST|DELETE|HEAD|PATCH|OPTIONS|TRACE|ANY)$/
 const unique = values => [...new Set(values)].sort()
+// Names that never resolve on the public internet, e.g. accounts.svc.cluster.local or ledger.corp.internal.
+const privateSuffixes = ['local', 'internal', 'localhost', 'home.arpa']
+const hostLabel = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
+
+// internalHosts lists the org's own domains. Each also covers its subdomains.
+function internalDomains(config) {
+  const value = config.internalHosts ?? []
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !hostLabel.test(item.toLowerCase().replace(/^\./, ''))))
+    throw new Error('Expected internalHosts to list domain names')
+  return [...privateSuffixes, ...value.map(item => item.toLowerCase().replace(/^\./, ''))]
+}
+
+// A literal host with a dot is treated as a third party unless it is under an internal domain.
+function external(host, domains) {
+  if (!host || host.includes('{')) return false
+  const name = host.replace(/^\[[^\]]*\]/, '').replace(/:\d*$/, '').toLowerCase().replace(/\.$/, '')
+  if (!name.includes('.')) return false
+  const ip = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(name)
+  // Loopback and RFC 1918 private addresses are internal; other literal addresses are not.
+  if (ip) return !(ip[1] === '10' || ip[1] === '127' || (ip[1] === '192' && ip[2] === '168') || (ip[1] === '172' && ip[2] >= 16 && ip[2] <= 31))
+  return !domains.some(domain => name === domain || name.endsWith('.' + domain))
+}
+
 const engines = /^(?:pg|postgres|mysql2?|mongoose|mongodb|sqlite3|better-sqlite3|redis|ioredis|@prisma\/client|typeorm|sequelize|knex|psycopg2?|psycopg2-binary|sqlalchemy|pymongo|asyncpg|aiomysql|pymysql|motor)$/
 
 // Environments named by repository refs, e.g. refs: { production: main, dev: develop }.
@@ -224,6 +247,7 @@ export async function indexServices(configFile, { env, known = [] } = {}) {
 async function scan(configFile, env, scratch, known) {
   const base = dirname(realpathSync(configFile))
   const config = document(configFile)
+  const domains = internalDomains(config)
   const entries = [], evidence = [], repos = [], routes = [], packages = new Map(), skipped = []
 
   function add(entry, file, paths) {
@@ -352,7 +376,7 @@ async function scan(configFile, env, scratch, known) {
         for (const call of row.matchAll(httpCall)) {
           if (!interpolated(call)) continue
           const host = /:\/\/([^/]+)/.exec(call[0].slice(0, -call.groups.path.length))?.[1]
-          if (host?.includes('.') && !host.includes('{')) continue
+          if (external(host, domains)) continue
           const method = requestMethod(call, row)
           const parts = call.groups.path.split('/')
           const matches = routes.filter(route => {
