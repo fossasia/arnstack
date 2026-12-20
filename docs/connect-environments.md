@@ -21,11 +21,11 @@ repositories:
     team: Platform
 ```
 
-Connect reads each ref straight from Git objects into a private scratch directory that it deletes afterwards. It never checks out a branch, so your working tree, index, HEAD and uncommitted edits stay exactly as they are, and you only need one clone per repository. Each entry records `environment`, `ref` and the resolved `commit`.
+Connect reads each ref straight from Git objects into a private scratch directory that it deletes afterwards. The repository path only has to exist on that ref, so a service folder added on `develop` is indexed for dev even while `main` is checked out. Regular and executable files are read; symlinks and submodules are skipped. It never checks out a branch, so your working tree, index, HEAD and uncommitted edits stay exactly as they are, and you only need one clone per repository. Each entry records `environment`, `ref` and the resolved `commit`.
 
 - A repository with `refs` joins only the environments it names. Others report it under `skipped`.
 - A `path` inside a larger checkout, such as one service of a monorepo, reads only that subdirectory at the ref. If the subdirectory does not exist at that ref, the repository is reported under `skipped`.
-- A repository without `refs` is read from its working tree in every environment. Its entry records the current branch, and the commit only when the tree is clean.
+- A repository without `refs` is read from its working tree in every environment. Its entry records the current branch, and the commit only when the tree has no uncommitted or untracked changes.
 - Gateway exports have no branches, so they are published into each environment as configured.
 
 ```sh
@@ -42,7 +42,7 @@ Every org and agent command takes `--env <name>`, or reads `ARNSTACK_ENV`, and t
 - `calls`: each HTTP call matched to a route, as `<provider> <METHOD> <route>`. Calls that look like this organization's API but match no known route are kept as `* <METHOD> <path>`, with interpolated segments shown as `{}`. They are what `drift` uses to spot a consumer left behind.
 - `datastores`: database libraries found in package dependencies or imports (JavaScript and Python), and `table <name>` for SQL and Prisma declarations. Search them, for example `arnstack org search "table balances" --env production`.
 
-Sync also passes the services already published in the target environment to the indexer, so an inventory that holds only one team's repositories still resolves calls to other teams' routes. Publish providers first.
+Sync also passes the services already published in the target environment to the indexer, so an inventory that holds only one team's repositories still resolves calls to other teams' routes. Publish providers first. A write-only registry token that cannot list services still syncs, without that enrichment.
 
 ## Check a promotion with drift
 
