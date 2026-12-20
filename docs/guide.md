@@ -657,9 +657,46 @@ Learned facts, global preferences and project lessons appear under `memory` in `
 
 The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `t3.json`, `.cursorrules`, `.codex/instructions.md`, `.gemini/GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/`, `.cursor/rules/` and non-Arnstack local `SKILL.md` files under `.agents/skills/`, `.claude/skills/`, `.codex/skills/` and `.gemini/skills/`. It records file hashes, rule/skill paths and the names of known npm scripts such as `test` and `build`. It skips symlinks and files over 1 MiB. A script name tells you the command exists. Run it separately to prove it passes.
 
-Private mode refreshes facts during initialization, explicit scans and managed delivery. There is no background watcher. Global preference promotion and team sharing are roadmap items.
+Private mode refreshes facts during initialization, explicit scans and managed delivery. There is no background watcher; cross-project memory is captured by agent hooks (see below). Global preference promotion and team sharing are roadmap items.
 
 **Local JSON is protected by filesystem permissions and stored unencrypted.** A managed run keeps the source path and digest, design, requirements, attempt history, placement labels, handles, decisions, summaries and evidence. Keep secrets, sensitive logs and raw conversations out of these fields. Avoid pasting full `--json` output into public issues. Turning learning off does not disable explicitly requested run storage.
+
+
+### Memory across projects and agents
+
+A global install also gives your agents one shared memory on this laptop. It covers every project and chat, and works in Claude Code, Codex, Gemini CLI, Kiro and Antigravity. It has two layers:
+
+- **Project memory** keeps the basics of each repository: its name, stack, scripts, remote and description. It also keeps notes and short digests of recent sessions.
+- **Global memory** keeps cross-project notes and preferences, plus an index of every project you have worked in with its last intent.
+
+`arnstack install --global` connects hooks for the agents you install skills for and for any agent folder it finds (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.kiro`). Add `--no-memory` to skip this. Use `arnstack memory hooks install|uninstall|status` to manage the hooks later. The hooks run a private copy of the memory scripts in `~/.arnstack/runtime/`, so they keep working after npm updates or npx cache cleanups.
+
+| Agent | When memory is loaded | What is captured |
+|---|---|---|
+| Claude Code | Session start (not resume), after compaction, relevant matches on each prompt | Prompts, last reply, files touched, compaction summary and its durable bullets |
+| Codex | Session start, after compaction, each prompt | Prompts, last reply, files touched, compaction events |
+| Gemini CLI | Session start, each prompt (`BeforeAgent`) | Prompts, last reply |
+| Kiro | Session start, each prompt, a global steering file | Prompts, last reply, compaction summary |
+| Antigravity and others | Rules block that runs `arnstack memory context` | Notes you or the agent save |
+
+**Compaction.** Claude Code's `PreCompact` hook asks the model to end its summary with a `## Durable memory` list. `PostCompact` stores the summary as the session digest and saves each bullet as a project note. The next `SessionStart` with source `compact` injects memory again. Codex and Kiro capture their compaction events the same way. Arnstack also compacts its own store: once a day it merges near-duplicate notes, folds sessions beyond the per-project limit into a rollup of top terms, files and highlights, and marks projects whose folders are gone.
+
+**Token use.** Session start injects an index capped at 6,000 characters (2,900 for Kiro, which moves longer hook output to a file). Prompt hooks add at most 4 matches within 1,500 characters, and only when two or more query terms match. Memory already shown in the session is never repeated. Search for details with `arnstack recall`.
+
+| Command | Effect |
+|---|---|
+| `arnstack memory note "<text>" [--global] [--kind decision\|context\|preference\|fact\|todo] [--tag t] [--pin]` | Save a note for this project, or for every project with `--global`. Secrets are refused and near duplicates are merged. |
+| `arnstack recall "<query>" [--project\|--global\|--all]` | Search notes, sessions, lessons, facts and project profiles. Defaults to all projects. |
+| `arnstack memory context [--budget chars] [--query text]` | Print the same block the hooks inject, for agents without hooks. |
+| `arnstack memory notes [--global\|--all]` / `memory remove <id>` | List or delete notes. |
+| `arnstack memory sessions` / `memory workspace` / `memory status` | Show session digests, the project index or a summary. |
+| `arnstack memory compact [--dry-run]` | Merge duplicates and fold old sessions now. |
+| `arnstack memory config [key [value]]` | Show or change settings such as `enabled`, `capturePrompts`, `injectOnPrompt`, `startBudget` and `excludePaths`. |
+| `arnstack memory export [--format md\|json]` | Export memory. |
+| `arnstack memory wipe --project\|--global\|--all --yes` | Delete memory pools. Settings and learning state stay. |
+| `arnstack memory hooks install\|uninstall\|status [--agent name]` | Manage agent hooks. Uninstall restores other hooks and removes the runtime copy. |
+
+**What is never stored.** Prompts are cut to 280 characters, and replies to 400 characters. Before anything is saved, Arnstack removes text inside `<private>…</private>`, removes its own injected blocks and redacts tokens, keys, passwords, JWTs and credentials in URLs. Transcripts contain only file paths. Subagent turns are skipped, and so are projects with `--learning off` and paths in `excludePaths`. Set `ARNSTACK_MEMORY=off` or `memory config enabled false` to pause everything. Hooks fail open: errors go to `~/.arnstack/global/hook-errors.log` and the agent continues.
 
 ## Troubleshooting
 

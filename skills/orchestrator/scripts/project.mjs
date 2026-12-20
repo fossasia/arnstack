@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
 import { validateRole } from './routing.mjs'
-import { learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
+import { containsSecret, learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
 
 const base = join(homedir(), '.arnstack')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -24,7 +24,7 @@ export function read(path) {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function projectPath(root) {
+export function projectPath(root) {
   // A new checkout at the same address must not inherit an old checkout's notes.
   const { dev, ino, birthtimeNs } = statSync(root, { bigint: true })
   return join(base, 'projects', hash(JSON.stringify([root, String(dev), String(ino), String(birthtimeNs)])))
@@ -230,7 +230,22 @@ function init(args) {
 const store = { base, read, update, revision }
 
 export function recall(root, state) {
-  return recallContext(root, state, store)
+  const learned = recallContext(root, state, store)
+  // Notes saved with arnstack memory note (or captured from compaction) join the brief, capped and secret-free.
+  const notes = []
+  const load = (path, scope) => {
+    try {
+      const items = read(path)?.items ?? []
+      return items.filter(n => n?.text && !containsSecret(n.text)).map(n => ({ ...n, scope }))
+    } catch { return [] }
+  }
+  if (state?.learning !== 'off') notes.push(...load(join(projectPath(root), 'notes.json'), 'project'))
+  notes.push(...load(join(base, 'global', 'notes.json'), 'global'))
+  const picked = notes
+    .sort((a, b) => (b.pinned - a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 8)
+    .map(({ id, scope, kind, text }) => ({ id, scope, kind, text: text.slice(0, 300) }))
+  return picked.length ? { ...learned, notes: picked } : learned
 }
 
 function memory(root, dir, state, args) {

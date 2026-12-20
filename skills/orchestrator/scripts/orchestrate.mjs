@@ -423,7 +423,7 @@ export function orchestrate([command, ...argv]) {
       .map(i => [i.id, i.condition, i.evidence])
     const guidance = projectGuidance(root)
     const learned = recall(root, state)
-    const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length
+    const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length || learned.notes?.length
     return JSON.stringify({ design: current.design, item: brief, dependencies,
       routing: recommend(item, current.roles),
       ...(hasMemory && { memory: learned }),
