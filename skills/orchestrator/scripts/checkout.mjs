@@ -150,7 +150,7 @@ function folder(root) {
       else if (entry.isSymbolicLink()) files[path] = '120000:' + blob(Buffer.from(readlinkSync(full)))
       else if (entry.isFile()) {
         const info = lstatSync(full)
-        files[path] = info.size > 64 * 1024 * 1024 ? `large:${info.size}:${info.mtimeMs}`
+        files[path] = info.size > 64 * 1024 * 1024 ? `large:${info.mode}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`
           : (info.mode & 0o100 ? '100755:' : '100644:') + blob(readFileSync(full))
       }
     }

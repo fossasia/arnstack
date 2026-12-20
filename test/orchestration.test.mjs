@@ -1,7 +1,7 @@
 // End-to-end regressions for runs that used to stop midway.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -129,10 +129,13 @@ test('checks that keep finding new defects get a fresh allowance after each fix'
 
 test('snapshots compare content, not commits, and survive unusual file names', t => {
   const { cwd, git, write } = repo(t)
-  write('"quoted"', 'q')
-  write('line\nbreak', 'n')
+  const name = process.platform === 'win32' ? 'with spaces' : ':colon'
+  if (process.platform !== 'win32') {
+    write('"quoted"', 'q')
+    write('line\nbreak', 'n')
+  }
   write('__proto__', 'original')
-  write(':colon', 'c')
+  write(name, 'c')
   write('big.bin', Buffer.alloc(17 * 1024 * 1024, 1))
   write('run.sh', 'echo hi\n')
   chmodSync(join(cwd, 'run.sh'), 0o755)
@@ -141,8 +144,8 @@ test('snapshots compare content, not commits, and survive unusual file names', t
   git('commit', '-qm', 'all')
   assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [])
   write('__proto__', 'modified')
-  write(':colon', 'changed')
-  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [':colon', '__proto__'])
+  write(name, 'changed')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [name, '__proto__'].sort())
 })
 
 test('line ending changes invalidate checks even when Git normalizes the file', t => {
@@ -183,4 +186,16 @@ test('a stale retry preserves the last defect in the brief', t => {
   write('junit.xml', 'output')
   call('flow reject review 2 stale')
   assert.equal(JSON.parse(call('flow brief review')).item.lastRejection, 'defect')
+})
+
+test('large files outside Git retain executable mode', { skip: process.platform === 'win32' }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'arn-mode-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'tool')
+  writeFileSync(file, '')
+  truncateSync(file, 65 * 1024 * 1024)
+  chmodSync(file, 0o755)
+  const before = snapshot(dir)
+  chmodSync(file, 0o644)
+  assert.deepEqual(changedPaths(dir, before, snapshot(dir)), ['tool'])
 })
