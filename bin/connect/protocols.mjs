@@ -23,13 +23,15 @@ const available = [
   tool('policy', 'Check consumer access to a provider.', 'consumer', 'provider'),
   tool('duplicates', 'Find overlapping service declarations.'),
   tool('codekb', 'Search the configured CodeKB index.', 'query'),
+  tool('drift', 'Compare two environments, such as dev and production, and list promotion risks.', 'from', 'to'),
 ]
 
 export async function serveMcp(handlers) {
   const tools = available.filter(({ name }) => typeof handlers[name] === 'function')
   let phase = 'new'
 
-  async function dispatch(line) {
+  // Returns a reply, nothing for a notification, or a lookup to run later.
+  function dispatch(line) {
     let id = null
     const error = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
     const ok = result => ({ jsonrpc: '2.0', id, result })
@@ -71,26 +73,41 @@ export async function serveMcp(handlers) {
     const keys = spec.inputSchema.required
     if (!object(args) || Object.keys(args).length !== keys.length || !keys.every(key => nonempty(args[key])))
       return error(-32602, keys.length ? 'Expected nonempty string arguments ' + keys.join(', ') : 'Expected no arguments')
-    try {
-      const text = JSON.stringify(await handlers[spec.name](...keys.map(key => args[key])))
-      return ok({ content: [{ type: 'text', text }] })
-    } catch {
-      return ok({ isError: true, content: [{ type: 'text', text: 'Lookup failed' }] })
+    return async () => {
+      try {
+        const text = JSON.stringify(await handlers[spec.name](...keys.map(key => args[key])))
+        return ok({ content: [{ type: 'text', text }] })
+      } catch {
+        return ok({ isError: true, content: [{ type: 'text', text: 'Lookup failed' }] })
+      }
     }
   }
 
-  // Keep reading pings during remote lookups, with bounded concurrency and stdout backpressure.
-  const pending = new Set()
-  async function respond(line) {
-    const reply = await dispatch(line)
+  // Answer cheap requests at once. Run at most 8 lookups, queue the rest and keep stdout backpressure.
+  const running = new Set(), queued = []
+  let failure
+  async function send(reply) {
     if (reply && !process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
   }
-  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-    const job = respond(line).finally(() => pending.delete(job))
-    pending.add(job)
-    if (pending.size >= 8) await Promise.race(pending)
+  function start() {
+    while (running.size < 8 && queued.length) {
+      const job = queued.shift()().then(send).catch(error => { failure ??= error })
+        .finally(() => { running.delete(job); start() })
+      running.add(job)
+    }
   }
-  await Promise.all(pending)
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const reply = dispatch(line)
+    if (typeof reply !== 'function') await send(reply)
+    else {
+      queued.push(reply)
+      start()
+      // Bound memory for a client that floods lookups.
+      while (queued.length >= 256) await Promise.race(running)
+    }
+  }
+  while (running.size) await Promise.race(running)
+  if (failure) throw failure
 }
 
 export function agentUrl(value) {

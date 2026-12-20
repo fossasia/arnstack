@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import * as catalog from './catalog.mjs'
@@ -10,37 +10,58 @@ export const connectHelp = `arnstack org init | publish [file] | list | search "
 arnstack org serve <registry.json> | check <consumer> <provider> | audit
 arnstack org index <inventory> | sync <inventory> | codekb <inventory> "<query>" | mcp [--config <inventory>]
 arnstack org migrate <config> [--apply | --rollback]
+arnstack org envs | drift <from-env> <to-env>
+arnstack org upstream plan <config> [--strict]
+arnstack org upstream apply <config> --branch <new-branch> [--strict] [--expect <fingerprint>]
 arnstack agent discover [query] | serve <manifest> [--port <number>] [--auth]
 arnstack agent register <id> "<team>" --url <approved-url> [--auth]
 arnstack agent ask|delegate <id> "<message>" --url <approved-url> [--auth]
 arnstack agent status|cancel <id> <task-id> --url <approved-url> [--auth]
 Set ARNSTACK_CATALOG or pass --catalog with a trusted absolute directory.
+--env <name> or ARNSTACK_ENV scopes org and agent commands to one environment, e.g. production or dev.
 ARNSTACK_REGISTRY with ARNSTACK_REGISTRY_TOKEN selects remote storage unless --catalog is passed.
 --auth requires ARNSTACK_AGENT_TOKEN. org init creates ${manifest} without publishing.`
 
-async function storage(dir) {
+async function storage(dir, env) {
+  if (env !== undefined) catalog.envName(env)
   if (dir === undefined && process.env.ARNSTACK_REGISTRY !== undefined) {
     const { registryClient } = await import('./registry.mjs')
-    return registryClient(process.env.ARNSTACK_REGISTRY, process.env.ARNSTACK_REGISTRY_TOKEN)
+    return registryClient(process.env.ARNSTACK_REGISTRY, process.env.ARNSTACK_REGISTRY_TOKEN, env)
   }
   dir ??= process.env.ARNSTACK_CATALOG
   if (!dir || !isAbsolute(dir)) throw Error('Set ARNSTACK_CATALOG or --catalog to a trusted absolute directory.')
+  const root = dir
+  // Each environment is its own namespace, so production and dev entries never overwrite each other.
+  if (env !== undefined) dir = join(dir, 'env', env)
   return {
+    environments: () => localEnvironments(root),
     register: entry => registerLocal(dir, entry),
     list: () => catalog.list(dir),
-    publish: file => catalog.publish(dir, file),
+    publish: file => catalog.publish(dir, file, { environment: env }),
     remove: id => catalog.remove(dir, id),
   }
 }
+
+function localEnvironments(root) {
+  try {
+    return readdirSync(join(root, 'env'), { withFileTypes: true })
+      .filter(item => item.isDirectory() && /^[a-z0-9][a-z0-9._-]{0,31}$/.test(item.name)).map(item => item.name).sort()
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+}
+
+const endpoint = new RegExp('^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|ANY)\\s+(' + catalog.routePath + ')(?:\\s|$)', 'i')
 
 function duplicates(entries) {
   const groups = new Map()
   for (const { id, capabilities, contract } of entries) {
     for (const [index, item] of [...capabilities, ...(contract ?? '').split('\n')].entries()) {
-      const route = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|ANY)\s+(\/\S*)/i.exec(item.trim())
+      const route = endpoint.exec(item.trim())
       let key
       if (route) {
-        const path = route[2].replace(/\{[^}]+\}|(?<=\/):[\w-]+/g, '{}')
+        const path = catalog.proseRoute(route[2]).replace(/\{[^}]+\}|(?<=\/):[\w-]+/g, '{}')
         key = 'endpoint ' + route[1].toUpperCase() + ' ' + path
       } else if (index < capabilities.length) {
         key = 'capability ' + item.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -59,7 +80,12 @@ function registerLocal(root, entry) {
   if (!lstatSync(dir).isDirectory()) throw Error('Expected private agent directory')
   const file = join(dir, entry.id + '.json')
   const lock = file + '.lock'
-  mkdirSync(lock, { mode: 0o700 })
+  try {
+    mkdirSync(lock, { mode: 0o700 })
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    throw Error(`Agent ${entry.id} is locked at ${lock}. If no registration is running, remove it with rmdir and retry.`)
+  }
   const temp = join(lock, 'manifest.json')
   try {
     writeFileSync(temp, JSON.stringify(entry), { flag: 'wx', mode: 0o600 })
@@ -75,8 +101,10 @@ export async function connect([group, command, ...args]) {
   const action = group + ' ' + command
   const string = { type: 'string' }, boolean = { type: 'boolean' }
   const options = { catalog: string }
+  if (group === 'org' || (group === 'agent' && command !== 'serve')) options.env = string
   if (action === 'org mcp') options.config = string
   if (action === 'org migrate') Object.assign(options, { apply: boolean, rollback: boolean })
+  if (action === 'org upstream') Object.assign(options, { branch: string, strict: boolean, expect: string })
   if (action === 'agent serve') Object.assign(options, { port: string, auth: boolean })
   if (group === 'agent' && ['register', 'ask', 'delegate', 'status', 'cancel'].includes(command))
     Object.assign(options, { url: string, auth: boolean })
@@ -89,6 +117,8 @@ export async function connect([group, command, ...args]) {
     if (positionals.length < min || positionals.length > max || positionals.some(s => !s.trim()))
       throw Error('Invalid arguments for ' + action + '.\n' + connectHelp)
   }
+  const env = values.env ?? (process.env.ARNSTACK_ENV || undefined)
+  if (env !== undefined) catalog.envName(env)
   const token = values.auth ? process.env.ARNSTACK_AGENT_TOKEN : undefined
   if (values.auth && !token) throw Error('Set ARNSTACK_AGENT_TOKEN when using --auth')
 
@@ -97,8 +127,17 @@ export async function connect([group, command, ...args]) {
       expect(1)
       const { migrate } = await import('./migrate.mjs')
       if (values.rollback) return migrate(first, [], 'rollback')
-      const store = await storage(values.catalog)
+      const store = await storage(values.catalog, env)
       return migrate(first, await store.list(), values.apply ? 'apply' : 'plan')
+    }
+    case 'org upstream': {
+      expect(2)
+      const { upstreamApply, upstreamPlan } = await import('./upstream.mjs')
+      if (first === 'plan' && values.branch === undefined && values.expect === undefined)
+        return upstreamPlan(second, { strict: values.strict })
+      if (first === 'apply' && values.branch !== undefined)
+        return upstreamApply(second, values.branch, { strict: values.strict, expect: values.expect })
+      throw Error('Invalid arguments for org upstream.\n' + connectHelp)
     }
     case 'org serve': {
       expect(1)
@@ -116,19 +155,26 @@ export async function connect([group, command, ...args]) {
     }
     case 'org index':
       expect(1)
-      return (await import('./indexer.mjs')).indexServices(first)
+      return (await import('./indexer.mjs')).indexServices(first, { env })
     case 'org codekb':
       expect(2)
       return (await import('./indexer.mjs')).codekbSearch(first, second)
   }
 
-  const store = await storage(values.catalog)
+  const store = await storage(values.catalog, env)
+  const compare = async (from, to) => {
+    const { drift } = await import('./drift.mjs')
+    const [a, b] = [catalog.envName(from), catalog.envName(to)]
+    if (a === b) throw Error('Compare two different environments')
+    return drift(a, await (await storage(values.catalog, a)).list(), b, await (await storage(values.catalog, b)).list())
+  }
   const lookups = {
     search: async query => catalog.search(await store.list(), query),
     impact: async id => catalog.impact(await store.list(), id),
     discover: async query => catalog.discover(await store.list(), query),
     duplicates: async () => duplicates(await store.list()),
     policy: store.check,
+    drift: compare,
   }
   switch (action) {
     case 'org init': {
@@ -161,9 +207,26 @@ export async function connect([group, command, ...args]) {
       expect(command === 'audit' ? 0 : 2)
       if (!store.check) throw Error('Set ARNSTACK_REGISTRY and ARNSTACK_REGISTRY_TOKEN')
       return store[command](...positionals)
-    case 'org sync':
+    case 'org sync': {
       expect(1)
-      return (await import('./indexer.mjs')).syncServices(first, (_, file) => store.publish(file))
+      const { environments, syncServices } = await import('./indexer.mjs')
+      const names = env === undefined ? environments(first) : []
+      // Routes already published by other inventories or teams resolve cross-repository calls.
+      if (!names.length) return syncServices(first, (_, file) => store.publish(file), { env, known: await store.list() })
+      // An inventory with refs syncs every environment it names, each into its own namespace.
+      const result = {}
+      for (const name of names) {
+        const target = await storage(values.catalog, name)
+        result[name] = await syncServices(first, (_, file) => target.publish(file), { env: name, known: await target.list() })
+      }
+      return { environments: result }
+    }
+    case 'org envs':
+      expect(0)
+      return store.environments()
+    case 'org drift':
+      expect(2)
+      return compare(first, second)
     case 'org mcp':
       expect(0)
       if (values.config !== undefined) {

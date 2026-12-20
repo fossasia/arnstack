@@ -118,7 +118,9 @@ export async function serveAgent(entry, { port = 0, token } = {}) {
   const handle = teamHandler(entry)
   const server = createServer(async (req, res) => {
     const send = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data))
-    if (req.headers.host !== '127.0.0.1:' + req.socket.localPort || req.headers.origin)
+    // Clients omit the default port from Host, so port 80 also accepts the bare address.
+    const port = req.socket.localPort
+    if (![...(port === 80 ? ['127.0.0.1'] : []), '127.0.0.1:' + port].includes(req.headers.host) || req.headers.origin)
       return send(403, { error: 'Expected a direct loopback request' })
     const supplied = req.headers.authorization ?? ''
     if (auth && (supplied.length !== auth.length || !timingSafeEqual(Buffer.from(supplied, 'latin1'), Buffer.from(auth))))
@@ -148,6 +150,6 @@ export async function serveAgent(entry, { port = 0, token } = {}) {
   })
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
-  server.agentUrl = 'http://127.0.0.1:' + server.address().port + '/a2a'
+  server.agentUrl = new URL('http://127.0.0.1:' + server.address().port + '/a2a').href
   return server
 }

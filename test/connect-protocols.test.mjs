@@ -27,8 +27,11 @@ test('MCP stdio negotiates, lists only read-only tools and recovers from errors'
     })
   `], { input, encoding: 'utf8' })
   assert.equal(child.status, 0, child.stderr)
+  // Lookups may finish after later cheap replies. Match replies by ID.
+  const order = [null, null, 0, 1, 2, 3, 4, 'five', 6, 7, 8, 9, 10]
   const replies = child.stdout.trim().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(replies.map(r => r.id), [null, null, 0, 1, 2, 3, 4, 'five', 6, 7, 8, 9, 10])
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+  assert.deepEqual(replies.map(r => r.id), order)
   assert.deepEqual(replies.filter(r => r.error).map(r => r.error.code),
     [-32700, -32600, -32002, -32602, -32602, -32601])
   assert.equal(replies[3].result.protocolVersion, '2025-11-25')
@@ -141,4 +144,29 @@ test('MCP awaits optional read-only callbacks and validates policy inputs', () =
   assert.ok(replies[1].result.tools.every(tool => tool.annotations.readOnlyHint))
   assert.deepEqual(replies.slice(2, 5).map(r => JSON.parse(r.result.content[0].text)), [['b', 'a'], [], ['foo']])
   assert.deepEqual(replies.slice(5).map(r => r.error.code), [-32602, -32602])
+})
+
+test('MCP answers ping while eight slow lookups run and queues the rest', () => {
+  const lines = [
+    ['initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }],
+    ['notifications/initialized'],
+    ...Array.from({ length: 10 }, () => ['tools/call', { name: 'codekb', arguments: { query: 'slow' } }]),
+    ['ping'], ['tools/list'],
+  ].map(([method, params], id) => JSON.stringify({ jsonrpc: '2.0', id: id === 1 ? undefined : id, method, params }))
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { serveMcp } from './bin/connect/protocols.mjs'
+    let active = 0, most = 0
+    await serveMcp({ codekb: async () => {
+      most = Math.max(most, ++active)
+      await new Promise(resolve => setTimeout(resolve, 300))
+      active--
+      return most
+    } })
+  `], { input: lines.join('\n'), encoding: 'utf8' })
+  assert.equal(child.status, 0, child.stderr)
+  const replies = child.stdout.trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies.slice(0, 3).map(reply => reply.id), [0, 12, 13])
+  const calls = replies.slice(3)
+  assert.deepEqual(calls.map(reply => reply.id).sort((a, b) => a - b), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+  assert.equal(Math.max(...calls.map(reply => JSON.parse(reply.result.content[0].text))), 8)
 })

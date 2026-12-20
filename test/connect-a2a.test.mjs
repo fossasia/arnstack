@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { cancelTask, delegate, registerCard, serveAgent, taskStatus } from '../bin/connect/a2a.mjs'
@@ -73,4 +73,33 @@ test('rejects redirected or substituted cards and mismatched tasks', async t => 
   await assert.rejects(read(), /Invalid/)
   assert.deepEqual(seen, Array(3).fill('/.well-known/agent-card.json'))
   await assert.rejects(taskStatus({ agent: url }, 'expected', url), /matching/)
+})
+
+test('loopback agents accept the Host header clients send for their own port only', async t => {
+  const status = (port, host) => new Promise((resolve, reject) => {
+    request({ port, host: '127.0.0.1', path: '/.well-known/agent-card.json', headers: { host } }, res => {
+      res.resume()
+      resolve(res.statusCode)
+    }).on('error', reject).end()
+  })
+  const server = await serveAgent(service)
+  t.after(() => server.close())
+  const { port } = server.address()
+  assert.equal(await status(port, '127.0.0.1:' + port), 200)
+  for (const host of ['127.0.0.1', '127.0.0.1:80', 'localhost:' + port, '127.0.0.1:' + port + '.evil', 'evil.example'])
+    assert.equal(await status(port, host), 403, host)
+  // Clients omit the default port, so an agent on port 80 sees Host: 127.0.0.1.
+  let standard
+  try {
+    standard = await serveAgent(service, { port: 80 })
+  } catch (error) {
+    if (!['EACCES', 'EADDRINUSE'].includes(error.code)) throw error
+    return t.skip('port 80 unavailable')
+  }
+  t.after(() => standard.close())
+  assert.equal(standard.agentUrl, 'http://127.0.0.1/a2a')
+  for (const host of ['127.0.0.1', '127.0.0.1:80']) assert.equal(await status(80, host), 200, host)
+  assert.equal(await status(80, '127.0.0.1:8080'), 403)
+  const entry = await registerCard({ id: 'bank', team: 'Core', url: standard.agentUrl })
+  assert.match((await ask(entry, 'balance', standard.agentUrl)).parts[0].text, /Read balances/)
 })

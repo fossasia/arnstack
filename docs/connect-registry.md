@@ -76,6 +76,10 @@ The first publisher reserves an ID for their authenticated team. Every writer on
 
 Checks default to denial. Both services must exist, the caller must own the consumer, the consumer must declare the provider in `consumes`, the provider must be visible and one `allow` rule must match all four values. Same-team calls also need a rule. With `strict` enabled every dependency must pass at publication time. Publish providers first. Cycles need an initial publication without dependencies or a controlled import with strict mode off. By default `strict` is false so teams can inventory unapproved dependencies. A policy change or provider deletion can invalidate an existing dependency. Recheck at the point of use and deny on errors. The registry does not intercept service traffic or interpret free-text `policies`.
 
+## Environments
+
+Services are stored per environment under `/env/<name>/`. A token or SSO user can carry `"environments": ["dev"]` to limit its writes. See [Branches and environments](connect-environments.md).
+
 ## Connect single sign-on
 
 Use a trusted reverse proxy that validates your identity provider's access tokens. Add this top-level object to the config, replacing the placeholder with the lowercase SHA-256 digest of an independent random proxy secret.

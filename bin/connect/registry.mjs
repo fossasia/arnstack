@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { closeSync, openSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, resolve } from 'node:path'
-import { serviceId, validate } from './catalog.mjs'
+import { envName, serviceId, validate } from './catalog.mjs'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const scopes = ['read', 'write', 'check', 'audit']
@@ -22,10 +22,15 @@ function loadConfig(path) {
     if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) invalid()
   }
   function principal(user, token) {
-    fields(user, token ? ['subject', 'team', 'scopes', 'sha256'] : ['subject', 'team', 'scopes'])
+    fields(user, token ? ['subject', 'team', 'scopes', 'sha256', 'environments'] : ['subject', 'team', 'scopes', 'environments'])
     label(user.subject)
     label(user.team)
     if (!Array.isArray(user.scopes) || !user.scopes.length || user.scopes.some(s => !scopes.includes(s))) invalid()
+    // Optional write limit, e.g. a CI token for develop may only write dev. "default" is the unnamed namespace.
+    if (user.environments !== undefined) {
+      if (!Array.isArray(user.environments) || !user.environments.length) invalid()
+      try { user.environments.forEach(name => name === 'default' || envName(name)) } catch { invalid() }
+    }
   }
   const raw = readFileSync(path, 'utf8')
   let config
@@ -108,7 +113,18 @@ async function readManifest(req) {
   catch { return { status: 400 } }
 }
 
+// Every service route may carry an /env/<name> prefix; without it the unnamed default namespace is used.
 function route(req) {
+  const scoped = /^\/env\/([a-z0-9][a-z0-9._-]{0,31})(\/.*)$/.exec(req.url)
+  const env = scoped?.[1] ?? ''
+  if (env === 'env' || env === 'default') return ['unknown', undefined, '']
+  const [action, scope, ...rest] = endpoint({ method: req.method, url: scoped?.[2] ?? req.url })
+  if (scoped && (action === 'audit' || action === 'environments')) return ['unknown', undefined, env]
+  return [action, scope, env, ...rest]
+}
+
+function endpoint(req) {
+  if (req.method === 'GET' && req.url === '/environments') return ['environments', 'read']
   if (req.method === 'GET' && req.url === '/services') return ['list', 'read']
   if (req.method === 'POST' && req.url === '/services') return ['publish', 'write']
   if (req.method === 'POST' && req.url === '/agents') return ['register', 'write']
@@ -125,15 +141,18 @@ export async function serveRegistry(configPath) {
   const { DatabaseSync } = await import('node:sqlite')
   closeSync(openSync(config.database, 'a', 0o600))
   const db = new DatabaseSync(config.database)
-  function lookup(id) {
-    const row = db.prepare('SELECT manifest FROM services WHERE id=?').get(id)
+  function lookup(env, id) {
+    const row = db.prepare('SELECT manifest FROM services WHERE env=? AND id=?').get(env, id)
     return row?.manifest && JSON.parse(row.manifest)
   }
+  // A team that claims an ID in any environment owns it in every environment.
+  const owner = id => db.prepare('SELECT team FROM services WHERE id=? LIMIT 1').get(id)?.team
 
   async function handle(req, res) {
     const user = config.authenticate(req.headers)
-    const [action, scope, id, provider] = route(req)
-    let status = !user ? 401 : !scope ? 404 : !user.scopes.includes(scope) ? 403 : 200
+    const [action, scope, env, id, provider] = route(req)
+    const writable = !user?.environments || user.environments.includes(env || 'default')
+    let status = !user ? 401 : !scope ? 404 : !user.scopes.includes(scope) ? 403 : scope === 'write' && !writable ? 403 : 200
     let entry
     if (status === 200 && (action === 'publish' || action === 'register')) {
       const result = await readManifest(req)
@@ -147,8 +166,11 @@ export async function serveRegistry(configPath) {
     try {
       if (status === 200) {
         switch (action) {
+          case 'environments':
+            value = db.prepare("SELECT DISTINCT env FROM services WHERE env != '' AND manifest IS NOT NULL ORDER BY env").all().map(row => row.env)
+            break
           case 'list':
-            value = db.prepare('SELECT manifest FROM services WHERE manifest IS NOT NULL').all()
+            value = db.prepare('SELECT manifest FROM services WHERE env=? AND manifest IS NOT NULL').all(env)
               .map(row => JSON.parse(row.manifest)).filter(item => config.visible(user.team, item))
               .sort((a, b) => a.id.localeCompare(b.id, 'en'))
             break
@@ -158,38 +180,42 @@ export async function serveRegistry(configPath) {
               status = 400
               break
             }
-            if (entry.team !== user.team ||
-                (config.strict && entry.consumes.some(dep => !config.allowed(user.team, entry, lookup(dep))))) {
+            if ((entry.environment ?? '') !== env) {
+              status = 400
+              break
+            }
+            if (entry.team !== user.team || (owner(entry.id) ?? user.team) !== user.team ||
+                (config.strict && entry.consumes.some(dep => !config.allowed(user.team, entry, lookup(env, dep))))) {
               status = 403
               break
             }
             const write = action === 'register'
-              ? db.prepare('INSERT INTO services VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING')
+              ? db.prepare('INSERT INTO services VALUES (?, ?, ?, ?) ON CONFLICT(env, id) DO NOTHING')
               : db.prepare(`
-                INSERT INTO services VALUES (?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET manifest=excluded.manifest WHERE team=excluded.team
+                INSERT INTO services VALUES (?, ?, ?, ?)
+                ON CONFLICT(env, id) DO UPDATE SET manifest=excluded.manifest WHERE team=excluded.team
               `)
-            if (write.run(entry.id, user.team, JSON.stringify(entry)).changes) value = entry
+            if (write.run(env, entry.id, user.team, JSON.stringify(entry)).changes) value = entry
             else status = action === 'register' ? 409 : 403
             break
           }
           case 'remove': {
-            const current = lookup(id)
+            const current = lookup(env, id)
             if (current && current.team !== user.team) status = 403
-            else value = !!db.prepare('UPDATE services SET manifest=NULL WHERE id=? AND team=? AND manifest IS NOT NULL')
-              .run(id, user.team).changes
+            else value = !!db.prepare('UPDATE services SET manifest=NULL WHERE env=? AND id=? AND team=? AND manifest IS NOT NULL')
+              .run(env, id, user.team).changes
             break
           }
           case 'check':
-            value = { allowed: config.allowed(user.team, lookup(id), lookup(provider)) }
+            value = { allowed: config.allowed(user.team, lookup(env, id), lookup(env, provider)) }
             break
           case 'audit':
             value = db.prepare('SELECT * FROM audit ORDER BY seq DESC LIMIT 200').all()
             break
         }
       }
-      db.prepare('INSERT INTO audit(subject,team,action,service,provider,status,allowed) VALUES (?,?,?,?,?,?,?)')
-        .run(user?.subject ?? null, user?.team ?? null, action,
+      db.prepare('INSERT INTO audit(subject,team,env,action,service,provider,status,allowed) VALUES (?,?,?,?,?,?,?,?)')
+        .run(user?.subject ?? null, user?.team ?? null, user ? env : null, action,
           user ? entry?.id ?? id ?? null : null, user ? provider ?? null : null,
           status, value?.allowed === undefined ? null : Number(value.allowed))
       db.exec('COMMIT')
@@ -206,10 +232,12 @@ export async function serveRegistry(configPath) {
   })
   try {
     db.exec(`
-      CREATE TABLE IF NOT EXISTS services(id TEXT PRIMARY KEY, team TEXT NOT NULL, manifest TEXT);
+      CREATE TABLE IF NOT EXISTS services(env TEXT NOT NULL DEFAULT '', id TEXT NOT NULL, team TEXT NOT NULL, manifest TEXT,
+        PRIMARY KEY(env, id));
       CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY, time TEXT DEFAULT CURRENT_TIMESTAMP,
-        subject TEXT, team TEXT, action TEXT, service TEXT, provider TEXT, status INTEGER, allowed INTEGER);
+        subject TEXT, team TEXT, action TEXT, service TEXT, provider TEXT, status INTEGER, allowed INTEGER, env TEXT);
     `)
+    upgrade(db)
     server.listen(config.port, config.host)
     await once(server, 'listening')
   } catch (error) {
@@ -220,15 +248,32 @@ export async function serveRegistry(configPath) {
   return server
 }
 
-export function registryClient(url, token) {
+// Databases created before environments keyed services by id alone. Move them into the default namespace.
+function upgrade(db) {
+  const columns = table => db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name)
+  if (!columns('services').includes('env')) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE services RENAME TO services_v1;
+      CREATE TABLE services(env TEXT NOT NULL DEFAULT '', id TEXT NOT NULL, team TEXT NOT NULL, manifest TEXT, PRIMARY KEY(env, id));
+      INSERT INTO services SELECT '', id, team, manifest FROM services_v1;
+      DROP TABLE services_v1;
+      COMMIT;
+    `)
+  }
+  if (!columns('audit').includes('env')) db.exec('ALTER TABLE audit ADD COLUMN env TEXT')
+}
+
+export function registryClient(url, token, env) {
   const invalid = () => { throw Error('Expected HTTPS or 127.0.0.1 HTTP registry URL and bearer token') }
   if (!URL.canParse(url) || /[?#\\\s]/.test(url)) invalid()
   const base = new URL(url)
   if (base.username || base.password || !(base.protocol === 'https:' ||
       (base.protocol === 'http:' && base.hostname === '127.0.0.1')) ||
       typeof token !== 'string' || !/^[!-~]+$/.test(token)) invalid()
-  async function request(path, method = 'GET', body) {
-    const response = await fetch(base.href.replace(/\/$/, '') + path, {
+  const scope = env === undefined ? '' : '/env/' + envName(env)
+  async function request(path, method = 'GET', body, global = false) {
+    const response = await fetch(base.href.replace(/\/$/, '') + (global ? '' : scope) + path, {
       method, body, redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     })
@@ -240,11 +285,13 @@ export function registryClient(url, token) {
   }
   return {
     list: async () => (await request('/services')).map(validate),
-    register: async entry => validate(await request('/agents', 'POST', JSON.stringify(validate(entry)))),
+    register: async entry => validate(await request('/agents', 'POST', JSON.stringify(validate(
+      env !== undefined && entry?.environment === undefined ? { ...entry, environment: env } : entry)))),
     async publish(path) {
       const raw = readFileSync(path, 'utf8')
       let data
       try { data = JSON.parse(raw) } catch { throw Error('Invalid service manifest JSON') }
+      if (env !== undefined && data && typeof data === 'object' && data.environment === undefined) data = { ...data, environment: env }
       return validate(await request('/services', 'POST', JSON.stringify(validate(data))))
     },
     remove: id => request('/services/' + serviceId(id), 'DELETE'),
@@ -252,6 +299,7 @@ export function registryClient(url, token) {
       const decision = await request('/check/' + serviceId(consumer) + '/' + serviceId(provider))
       return { allowed: decision?.allowed === true }
     },
-    audit: () => request('/audit'),
+    audit: () => request('/audit', 'GET', undefined, true),
+    environments: () => request('/environments', 'GET', undefined, true),
   }
 }

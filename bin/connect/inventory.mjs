@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { isRoutePath } from './catalog.mjs'
 import { agentUrl } from './protocols.mjs'
 
 const limit = 4 * 1024 * 1024
@@ -7,6 +8,8 @@ function token(config) {
   if (!config.tokenEnv) return
   const value = process.env[config.tokenEnv]
   if (!value) throw new Error('Missing inventory token')
+  // Header values must stay on one line. Never echo the value, which header validation errors would include.
+  if (!/^[\x21-\x7e]+$/.test(value)) throw new Error('Invalid inventory token in ' + config.tokenEnv)
   return value
 }
 
@@ -97,7 +100,7 @@ export async function gatewayRoutes(config, document) {
       const list = document ? (service.routes ?? []) : await kongPages(config, '/services/' + encodeURIComponent(service.id) + '/routes')
       for (const route of list) {
         for (const path of route.paths ?? []) {
-          if (!path.startsWith('/')) continue // regex and host-only routes have no literal path
+          if (!isRoutePath(path)) continue // regex and host-only routes have no literal path
           for (const method of route.methods?.length ? route.methods : ['ANY']) routes.push({ method, path, service: service.name })
         }
       }

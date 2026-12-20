@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { startDemo } from '../docs/connect-demo.mjs'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -149,7 +149,7 @@ test('authorized inventory preview, sync, duplicate hints and reversible migrati
 })
 
 test('agent auth is explicit for serving, registration and the task lifecycle', async t => {
-  const { run, start, environment } = fixture(t)
+  const { run, start, environment, catalog } = fixture(t)
   const serve = ['agent', 'serve', fileURLToPath(example('accounts')), '--port', '0', '--auth']
   run(serve, { error: /ARNSTACK_AGENT_TOKEN/ })
   environment.ARNSTACK_AGENT_TOKEN = 'cli-test-agent-key'
@@ -157,6 +157,10 @@ test('agent auth is explicit for serving, registration and the task lifecycle', 
   const register = ['agent', 'register', 'bank', 'Core Banking', '--url', url]
   run(register, { error: /401/ })
   for (let i = 0; i < 2; i++) assert.equal(run([...register, '--auth']).agent, url)
+  const lock = join(catalog, 'agents', 'bank.json.lock')
+  mkdirSync(lock)
+  run([...register, '--auth'], { error: /Agent bank is locked at .*bank\.json\.lock\. If no registration is running, remove it with rmdir/ })
+  rmdirSync(lock)
   const call = (action, text) => run(['agent', action, 'bank', text, '--url', url, '--auth'])
   assert.equal(call('ask', 'units').kind, 'message')
   const task = call('delegate', 'balance')
@@ -201,7 +205,7 @@ test('registry CLI and MCP use live scoped reads and report denied decisions', a
   await rpc({ method: 'notifications/initialized' })
   const { result } = await rpc({ method: 'tools/list', id: 2 })
   assert.deepEqual(result.tools.map(tool => tool.name).sort(),
-    ['codekb', 'discover', 'duplicates', 'impact', 'policy', 'search'])
+    ['codekb', 'discover', 'drift', 'duplicates', 'impact', 'policy', 'search'])
   async function lookup(name, args) {
     const reply = await rpc({ method: 'tools/call', id: 3, params: { name, arguments: args } })
     return JSON.parse(reply.result.content[0].text)
@@ -230,4 +234,16 @@ test('registry CLI and MCP use live scoped reads and report denied decisions', a
   run(register, { error: /HTTP 409/ })
   run(['agent', 'register', 'bank', 'Core Banking', '--url', agent.url])
   assert.deepEqual(ids(await lookup('discover', { query: 'balance' })), ['bank'])
+})
+
+test('duplicate hints group RFC 3986 routes from capabilities and contract prose', t => {
+  const { run, root } = fixture(t)
+  const service = (id, data) => {
+    writeFileSync(join(root, id + '.json'), JSON.stringify({ id, team: 'test', description: id, ...data }))
+    run(['org', 'publish', id + '.json'])
+  }
+  service('odata', { capabilities: ['POST /$batch', "GET /Products('{key}')"] })
+  service('users', { contract: "POST /$batch, then\nGET /Products('{id}')." })
+  service('other', { capabilities: ['GET /a?b', 'GET /a"b'] })
+  assert.deepEqual(run(['org', 'duplicates']).map(hint => hint.hint).sort(), ["endpoint GET /Products('{}')", 'endpoint POST /$batch'])
 })

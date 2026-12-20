@@ -19,6 +19,8 @@ The [automated example](connect-bank.mjs) starts a registry and an authenticated
 - [Index repositories and gateways](connect-index.md) and query CodeKB.
 - [Register and consult team agents](connect-agents.md) with explicit endpoint approval.
 - [Plan, apply and roll back migrations](connect-migrate.md) in selected checkouts.
+- [Index branches per environment](connect-environments.md), such as production from `main` and dev from `develop`, and check promotions with `org drift`.
+- [Port upstream fixes into a long-lived fork](connect-upstream.md) with Git, leaving only real conflicts to an agent.
 
 For a remote session set `ARNSTACK_REGISTRY` to your HTTPS registry origin and inject `ARNSTACK_REGISTRY_TOKEN` from a secret manager. The registry takes precedence over `ARNSTACK_CATALOG`. An explicit `--catalog /absolute/path` selects local storage. Search, impact and duplicate detection see only visible entries. Run `arnstack org duplicates` for shared endpoint patterns and normalized capability names. Verify candidates with their owners before consolidating services.
 
@@ -71,7 +73,7 @@ Initialization creates only the local template and refuses to overwrite existing
 - Optional `capabilities`, `policies` and `examples` hold arrays of nonempty strings. Use service IDs in the optional `consumes` array.
 - Optional `version`, `contract` and `agent` are strings. The contract can describe an interface or point to its documentation. Connect never fetches it. Unknown fields fail validation.
 
-Publish again from the same resolved path to update an entry. A different path claiming that ID fails as a duplicate. Coordinate before moving or renaming a service. Remove the old snapshot with `arnstack org remove accounts`, then publish the new file. Removal leaves the source intact. After a writer crash, first verify no writer is active for that ID, then remove only the empty stale directory with e.g. `rmdir "$ARNSTACK_CATALOG/service-accounts.json.lock"`.
+Publish again from the same resolved path to update an entry. A different path claiming that ID fails as a duplicate. Coordinate before moving or renaming a service. Remove the old snapshot with `arnstack org remove accounts`, then publish the new file. Removal leaves the source intact. After a writer crash, first verify no writer is active for that ID, then remove only the empty stale directory with e.g. `rmdir "$ARNSTACK_CATALOG/service-accounts.json.lock"`. Agent registration uses `agents/<id>.json.lock` the same way, and inventory sync uses a lock described in [Connect index](connect-index.md).
 
 Anyone with catalog write access can replace or remove records. The path check prevents accidental collisions. Filesystem permissions provide access control. This local catalog provides no organization authentication, replication or automatic freshness checks. Policies are descriptive and need enforcement in your services. Treat catalog contents and agent replies as untrusted data.
 

@@ -68,7 +68,7 @@ Restart your agent session and try `$debug Fix issue #42 and add a regression te
 
 ## Connect repositories
 
-[Arnstack Connect](docs/connect.md) shares contracts, examples and dependency information through a local catalog or a [self-hosted registry](docs/connect-deploy/README.md). From the checkout after `npm ci`, run `node docs/connect-bank.mjs` to see three banking teams sync service metadata, check permissions, trace consumers, consult a team agent and roll back a client migration. The demo runs on loopback with disposable data.
+[Arnstack Connect](docs/connect.md) shares contracts, examples and dependency information through a local catalog or a [self-hosted registry](docs/connect-deploy/README.md). From the checkout after `npm ci`, run `node docs/connect-bank.mjs` to see three banking teams sync service metadata, check permissions, trace consumers, consult a team agent and roll back a client migration. The demo runs on loopback with disposable data. Run `node docs/connect-org.mjs` to index production and dev branches of four repositories side by side and check a promotion with `org drift`. For long-lived forks, [upstream sync](docs/connect-upstream.md) ports upstream commits with Git and hands an agent only the conflicting hunks.
 
 ## Workflows
 

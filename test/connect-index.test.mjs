@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -185,4 +185,116 @@ test('OpenAPI server paths, fetch methods and greedy AWS routes distinguish prov
     gateways: [{ type: 'aws', id: 'edge', team: 'Core', file: 'aws.json' }],
   }))
   assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => e.target), ['accounts', 'edge'])
+})
+
+test('RFC 3986 path characters in OpenAPI, gateway and contract routes index and match', async t => {
+  const save = fixture(t)
+  save('odata/openapi.json', { paths: { '/$batch': { post: {} }, "/Products('{key}')": { get: {} }, '/a;v=1/~x,y!*&=': { get: {} } } })
+  save('users/connect.json', { ...accounts, id: 'users', contract: 'GET /users/@me returns the caller.\nPOST /bad"quote' })
+  save('kong.yaml', 'services:\n  - name: edge\n    routes:\n      - paths: [/legacy/\\d+, /ok/(v1)]')
+  save('client/a.ts', "fetch('/$batch', { method: 'POST' })\nfetch('/users/%40me')\nfetch(\"/Products('7')\")")
+  const result = await indexServices(save('org.json', {
+    repositories: [{ path: 'odata', ...accounts, id: 'odata' }, { path: 'users' }, { path: 'client', ...accounts, id: 'client' }],
+    gateways: [{ type: 'kong', team: 'Edge', file: 'kong.yaml' }],
+  }))
+  assert.deepEqual(result.entries[0].capabilities, ["GET /Products('{key}')", 'GET /a;v=1/~x,y!*&=', 'POST /$batch'])
+  assert.deepEqual(result.entries.find(e => e.id === 'edge').capabilities, ['ANY /ok/(v1)'])
+  assert.deepEqual(result.entries.find(e => e.id === 'client').consumes, ['odata', 'users'])
+  for (const path of ['/a b', '/a"b', '/a\\b', '/a?b', '/a#b', '/a\u0000', '/%zz', '/a\u00e9']) {
+    save('bad/openapi.json', { paths: { [path]: { get: {} } } })
+    await assert.rejects(indexServices(save('bad.json', { repositories: [{ path: 'bad', ...accounts }] })), /Invalid inventory route/, path)
+  }
+})
+
+test('inventory tokens with header-breaking characters fail without echoing the value', async t => {
+  const save = fixture(t)
+  const file = save('org.json', {
+    codekb: { url: 'http://127.0.0.1:9/mcp', space: 'core', tokenEnv: 'CONNECT_TEST_TOKEN' },
+    gateways: [{ type: 'kong', team: 'Edge', url: 'http://127.0.0.1:9', tokenEnv: 'CONNECT_TEST_TOKEN' }],
+  })
+  t.after(() => { delete process.env.CONNECT_TEST_TOKEN })
+  for (const value of ['PRIVATE\r\nX-Injected: 1', 'PRIVATE\nx', 'PRIVATE\t', 'PRIVATE\u007f', 'PRIVATE \u00e9', 'PRIVATE\u2028']) {
+    process.env.CONNECT_TEST_TOKEN = value
+    for (const run of [() => codekbSearch(file, 'Pay*'), () => indexServices(file)]) {
+      await assert.rejects(run(), error => {
+        assert.equal(error.message, 'Invalid inventory token in CONNECT_TEST_TOKEN')
+        return true
+      })
+    }
+  }
+})
+
+test('fetch options without a method default to GET and unknown methods stay ambiguous', async t => {
+  const save = fixture(t)
+  save('getter/connect.json', { ...accounts, id: 'getter', contract: 'GET /x' })
+  save('poster/connect.json', { ...accounts, id: 'poster', contract: 'POST /x' })
+  save('client/a.js', [
+    "fetch('/x', {})", "fetch('/x', { headers: { accept: 'json' } })", "fetch('/x', options)",
+    "fetch('/x', { method: verb })", "fetch('/x', { ...options })", "fetch('/x', { headers: { method: 'POST' } })",
+    "fetch(`/x`, { method: 'post' })", "fetch('/x', {", "fetch('/x', { method })",
+  ].join('\n'))
+  const result = await indexServices(save('org.json', {
+    repositories: [{ path: 'getter' }, { path: 'poster' }, { path: 'client', ...accounts, id: 'client' }],
+  }))
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => [e.line, e.target]),
+    [[1, 'getter'], [2, 'getter'], [6, 'getter'], [7, 'poster']])
+})
+
+test('HTTP calls built from a base URL in JS and Python match templated routes', async t => {
+  const save = fixture(t)
+  save('accounts/connect.json', { ...accounts, contract: 'GET /v1/accounts/{id}\nPOST /v1/transfers\nGET /health\nGET /v1/users/:user' })
+  save('payments/connect.json', { ...accounts, id: 'payments', contract: 'GET /v1/payments/{id}\nGET /health' })
+  save('client/a.ts', [
+    'fetch(`${ACCOUNTS_URL}/v1/accounts/${id}`)', 'axios.get(`${base}/v1/payments/${p.id}?expand=1`)',
+    'got(`${base}/v1/accounts/${id}`)', 'ky.post(`${base}/v1/transfers`, { json })', 'fetch(`${base}/health`)',
+    'config.get("key")', 'fetch(`${base}/v1/accounts`)', "fetch('${base}/v1/accounts/1')", 'got.post(`${base}/v1/transfers`)',
+    "ky(`${base}/v1/accounts/${id}`, { method: 'DELETE' })", 'fetch(`http://${HOST}:8080/v1/payments/${id}`)',
+    'fetch(`${base}/v1/${kind}/1`)', 'got(`${base}/v1/users/${user}`, { headers })',
+  ].join('\n'))
+  save('client/b.py', [
+    'requests.get(f"{BASE}/v1/accounts/{account_id}")', "httpx.post(f'{self.base_url}/v1/transfers', json=body)",
+    "session.get(rf'{BASE}/v1/payments/{pid}')", 'requests.get("{BASE}/v1/accounts/1")', 'config.get("key")',
+    'settings.get(key, "/v1/accounts/1")', 'requests.get(F"{BASE}/v1/payments/{pid}?q={q}")', 'requests.get(f"{BASE}/health")',
+    'cache.get(f"{prefix}:{key}")', "requests.get(f'http://{HOST}/v1/accounts/{a}')",
+  ].join('\n'))
+  const result = await indexServices(save('org.json', {
+    repositories: [{ path: 'accounts' }, { path: 'payments' }, { path: 'client', ...accounts, id: 'client' }],
+  }))
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => [e.file, e.line, e.target]), [
+    ['a.ts', 1, 'accounts'], ['a.ts', 2, 'payments'], ['a.ts', 3, 'accounts'], ['a.ts', 4, 'accounts'],
+    ['a.ts', 9, 'accounts'], ['a.ts', 11, 'payments'], ['a.ts', 13, 'accounts'],
+    ['b.py', 1, 'accounts'], ['b.py', 2, 'accounts'], ['b.py', 3, 'payments'], ['b.py', 7, 'payments'], ['b.py', 10, 'accounts'],
+  ])
+})
+
+test('a stale sync lock fails with its path and recovery step and is kept', async t => {
+  const save = fixture(t)
+  save('accounts/connect.json', accounts)
+  const file = save('org.json', { repositories: [{ path: 'accounts' }] })
+  const lock = join(realpathSync(file) + '.index', '.lock')
+  mkdirSync(lock, { recursive: true })
+  const published = []
+  await assert.rejects(syncServices(file, entry => published.push(entry)), error => {
+    assert.equal(error.message, `Sync lock ${lock} exists. If no sync is running for this inventory, remove it with rmdir and retry.`)
+    return true
+  })
+  assert.ok(lstatSync(lock).isDirectory())
+  assert.deepEqual(published, [])
+})
+
+test('unterminated template literals are scanned in linear time', { timeout: 5000 }, async t => {
+  const save = fixture(t)
+  save('accounts/connect.json', { ...accounts, contract: 'GET /x/{id}\nPOST /y/{id}' })
+  save('client/a.js', 'fetch(`/x/1 ' + '${a}'.repeat(40) + "\nfetch('/y/${a}', { method: 'POST' })")
+  const result = await indexServices(save('org.json', { repositories: [{ path: 'accounts' }, { path: 'client', ...accounts, id: 'client' }] }))
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => [e.line, e.route]), [[1, '/x/{id}'], [2, '/y/{id}']])
+})
+
+test('known contract routes resolve across teams without claiming third party URLs', async t => {
+  const save = fixture(t)
+  save('client/app.ts', 'fetch("/balances/1")\nfetch("https://external.example/balances/2")')
+  const config = save('org.json', { repositories: [{ path: 'client', ...accounts, id: 'client' }] })
+  const result = await indexServices(config, { known: [{ ...accounts, contract: 'GET /balances/{id} returns amount' }] })
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => e.line), [1])
+  assert.deepEqual(result.entries[0].consumes, ['accounts'])
 })
