@@ -69,7 +69,7 @@ cherry-pick` uses. Every row has one status.
 | `blocked` | With `--strict`, clean but touching a file of an earlier conflict. Without it such rows are clean and list the commits in `overlaps`. |
 | `duplicate` | Same patch as a commit of an earlier upstream, named in `duplicateOf`. |
 | `filtered`, `empty`, `skipped` | Nothing left after filters and dropped files, no changes, or listed in `skip`. |
-| `unsupported` | The commit could not be mapped, e.g. two paths map to one file. |
+| `unsupported` | The commit could not be mapped, e.g. two paths map to one file, or a file would replace a directory (or the reverse) without the upstream commit deleting the old path, as when that deletion is excluded. |
 
 A commit reachable from several upstreams appears once with `alsoIn`. Rows
 carry the mapped files, the top-level `area` and any fork renames used. The

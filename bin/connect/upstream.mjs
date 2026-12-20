@@ -191,12 +191,27 @@ function listTree(git, tree) {
 // Mode 0 removes a path; update-index still expects a well-formed object ID there.
 const entry = change => (change.delete ? '0' : change.mode) + ' ' + change.oid + '\t' + change.path + '\0'
 
+// update-index --index-info always replaces: adding a/b silently removes a file a and the reverse.
+// Paths written together must not collide, and every path removed from the base must be an explicit
+// deletion, so a filtered deletion or a mapped path can never remove a file implicitly.
 function writeTree(git, base, changes) {
   if (base && !changes.length) return base
+  const adds = new Set(changes.filter(c => !c.delete).map(c => c.path))
+  for (const path of adds) {
+    const clash = ancestors(path).find(dir => adds.has(dir))
+    if (clash !== undefined) throw Error('path collision at ' + text(clash))
+  }
   git(base ? ['read-tree', base] : ['read-tree', '--empty'])
   const ordered = [...changes.filter(c => c.delete), ...changes.filter(c => !c.delete)]
   if (ordered.length) git(['update-index', '-z', '--index-info'], { input: ordered.map(entry).join('') })
-  return git(['write-tree']).trim()
+  const tree = git(['write-tree']).trim()
+  if (base) {
+    const deletes = new Set(changes.filter(c => c.delete).map(c => c.path))
+    const parts = git(['diff-tree', '-r', '-z', '--no-renames', '--diff-filter=D', '--name-only', base, tree]).split('\0')
+    const removed = parts.find(path => path && !deletes.has(path))
+    if (removed !== undefined) throw Error('path collision at ' + text(removed))
+  }
+  return tree
 }
 
 function diffRaw(git, parent, commit) {

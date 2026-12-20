@@ -458,3 +458,36 @@ test('a patch repeated within one upstream reaches merge simulation instead of b
   upstreamApply(config, 'again')
   assert.match(w.repo('fork').git('show', 'again:a.py'), /line 4 fixed/)
 })
+
+test('git update-index silently replaces a file with a directory, so mapped trees check collisions first', t => {
+  const w = workspace(t)
+  const scratch = w.repo('scratch')
+  const blob = execFileSync('git', ['-C', scratch.path, 'hash-object', '-w', '--stdin'], { input: 'x\n', encoding: 'utf8' }).trim()
+  const env = { ...process.env, GIT_INDEX_FILE: join(w.root, 'index') }
+  const index = input => execFileSync('git', ['-C', scratch.path, 'update-index', '-z', '--index-info'], { input, env })
+  index('100644 ' + blob + '\ttarget\0')
+  index('100644 ' + blob + '\ttarget/x\0')
+  assert.equal(execFileSync('git', ['-C', scratch.path, 'ls-files'], { env, encoding: 'utf8' }), 'target/x\n')
+
+  const up = w.repo('upstream')
+  up.commit('base', { 'conf': lines(3, 'conf'), 'lib/x.py': lines(12, 'x'), 'a.py': lines(5) })
+  execFileSync('git', ['clone', '-q', up.path, join(w.root, 'fork')])
+  const fork = w.repo('fork')
+  fork.git('mv', 'lib', 'vendor')
+  fork.commit('vendor the library')
+  up.git('rm', '-q', 'conf')
+  up.commit('conf becomes a directory', { 'conf/x': 'x\n' })
+  up.commit('vendor marker', { 'vendor': 'marker\n' })
+  const config = spec => w.config({ fork: { path: 'fork' }, upstreams: [{ name: 'upstream', path: 'upstream', ...spec }] })
+
+  // The replacement is explicit in the upstream commit, so it applies as is.
+  const plain = upstreamPlan(config({}))
+  assert.equal(plain.commits[0].status, 'clean')
+  // Excluding conf must not remove it implicitly when conf/x is added.
+  const excluded = upstreamPlan(config({ exclude: ['conf'] }))
+  assert.equal(excluded.commits[0].status, 'unsupported')
+  assert.match(excluded.commits[0].reason, /collision at conf/)
+  // vendor maps onto the fork's renamed directory and would replace vendor/x.py.
+  assert.equal(plain.commits[1].status, 'unsupported')
+  assert.match(plain.commits[1].reason, /collision at vendor/)
+})
