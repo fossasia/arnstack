@@ -9,7 +9,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
+// Fixture commands must not follow a repository chosen by the caller's environment.
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+  !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/.test(key)))
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
 
 function repo(root, name, branches) {
   const dir = join(root, name)
@@ -138,7 +141,8 @@ const drift = cli('org', 'drift', 'dev', 'production')
 const risks = drift.out?.risks ?? []
 check('drift: payments@dev needs accounts GET /v2 not yet in production', risks.some(r => r.kind === 'needs-provider' && r.service === 'payments' && r.provider === 'accounts' && /Promote accounts before payments/.test(r.advice)), risks.filter(r => r.service === 'payments'))
 check('drift: promoting accounts@dev breaks notifications (statement endpoint)', risks.some(r => r.kind === 'breaks-consumer' && r.service === 'accounts' && r.consumer === 'notifications'), risks.filter(r => r.service === 'accounts'))
-check('drift: promotion order puts accounts before payments', (drift.out?.order ?? []).indexOf('accounts') < (drift.out?.order ?? []).indexOf('payments'), drift.out?.order)
+const promotion = drift.out?.order ?? []
+check('drift: promotion order puts accounts before payments', promotion.indexOf('accounts') >= 0 && promotion.indexOf('payments') >= 0 && promotion.indexOf('accounts') < promotion.indexOf('payments'), promotion)
 check('drift: lists changed services with ref, commit and capability deltas', drift.out?.changed?.some(c => c.id === 'accounts'), drift.out?.changed?.map(c => c.id))
 
 // MCP scoped to production, with the drift tool
@@ -151,7 +155,18 @@ send({ method: 'notifications/initialized' })
 send({ id: 2, method: 'tools/call', params: { name: 'impact', arguments: { id: 'accounts' } } })
 send({ id: 3, method: 'tools/call', params: { name: 'drift', arguments: { from: 'dev', to: 'production' } } })
 send({ id: 4, method: 'tools/call', params: { name: 'search', arguments: { query: 'v2 balance' } } })
-await new Promise(r => setTimeout(r, 1500)); mcp.stdin.end()
+// Wait for the three tool replies, failing fast if the server exits or stalls.
+await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(Error('MCP replies timed out')), 15000)
+  const done = () => [2, 3, 4].every(id => replies.has(id))
+  const finish = () => { clearTimeout(timer); mcp.stdout.off('data', poll); mcp.off('exit', exited); resolve() }
+  const poll = () => { if (done()) setImmediate(finish) }
+  const exited = code => { clearTimeout(timer); reject(Error('MCP server exited with code ' + code)) }
+  mcp.stdout.on('data', poll)
+  mcp.once('exit', exited)
+  poll()
+})
+mcp.stdin.end()
 const parse = id => JSON.parse(replies.get(id)?.result?.content?.[0]?.text ?? 'null')
 check('MCP (production) impact(accounts)', parse(2)?.length === 3, parse(2)?.map(e => e.id))
 check('MCP drift tool returns risks', parse(3)?.risks?.length >= 2, parse(3)?.risks?.length)
@@ -184,11 +199,13 @@ check('registry: each team syncs dev and production with its own token', regOk)
 check('registry: environments endpoint', JSON.stringify(reg(t.apps, 'org', 'envs').out) === '["dev","production"]', reg(t.apps, 'org', 'envs').out ?? reg(t.apps, 'org', 'envs').err)
 const dprod = reg(t.apps, 'org', 'drift', 'dev', 'production').out
 check('registry: drift across environments as another team', dprod?.risks?.some(r => r.service === 'payments'), dprod?.risks?.length)
-check('registry: dev-only CI token cannot write production', !reg(t.coreDev, 'org', 'sync', teamInv('Core', ['accounts']), '--env', 'production').ok, reg(t.coreDev, 'org', 'sync', teamInv('Core', ['accounts']), '--env', 'production').err)
+const devToProd = reg(t.coreDev, 'org', 'sync', teamInv('Core', ['accounts']), '--env', 'production')
+check('registry: dev-only CI token cannot write production', !devToProd.ok && /HTTP 403$/.test(devToProd.err ?? ''), devToProd.err ?? devToProd.out)
 check('registry: dev-only CI token can write dev', reg(t.coreDev, 'org', 'sync', teamInv('Core', ['accounts']), '--env', 'dev').ok)
 mkdirSync(join(org.root, 'rogue'), { recursive: true })
 writeFileSync(join(org.root, 'rogue', 'accounts.json'), JSON.stringify({ id: 'accounts', team: 'Rogue', description: 'Hijack' }))
-check('registry: another team cannot claim accounts in a fresh environment', !reg(t.rogue, 'org', 'publish', 'rogue/accounts.json', '--env', 'staging').ok, reg(t.rogue, 'org', 'publish', 'rogue/accounts.json', '--env', 'staging').err)
+const claim = reg(t.rogue, 'org', 'publish', 'rogue/accounts.json', '--env', 'staging')
+check('registry: another team cannot claim accounts in a fresh environment', !claim.ok && /HTTP 403$/.test(claim.err ?? ''), claim.err ?? claim.out)
 server.kill()
 
 const failed = results.filter(r => !r.pass)
