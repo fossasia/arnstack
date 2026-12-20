@@ -38,9 +38,9 @@ function* chunks(paths) {
   if (batch.length) yield batch
 }
 
-function dirtyPaths(root, head) {
+function dirtyPaths(root, head, submodules = true) {
   const paths = split(git(root, ['ls-files', '-z', '--others', '--exclude-standard']))
-  paths.push(...split(head ? git(root, ['diff', '--ignore-submodules=none', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD', '--'])
+  paths.push(...split(head ? git(root, ['diff', ...(submodules ? ['--ignore-submodules=none'] : []), '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD', '--'])
     : git(root, ['ls-files', '-z', '--cached'])))
   return [...new Set(paths)].sort()
 }
@@ -59,7 +59,7 @@ export function legacySnapshot(root) {
     }
   }
   if (isGit(root)) {
-    for (const path of dirtyPaths(root, head)) add(path)
+    for (const path of dirtyPaths(root, head, false)) add(path)
   } else {
     const walk = dir => {
       for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
