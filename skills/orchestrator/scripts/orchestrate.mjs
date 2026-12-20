@@ -1,13 +1,14 @@
 import { audit, canRevise, coverage, flowInput, scope, sourceRequirements } from './coverage.mjs'
 import { createHash, randomUUID } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, writeFileSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, writeFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { context, precheck, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, observe, pending, record, recover, resources } from './dispatch.mjs'
 import { recommend } from './routing.mjs'
+import { changedPaths, snapshot } from './checkout.mjs'
 
 const presets = { economy: 1, balanced: 2, thorough: 4 }
 const idPattern = /^[a-z][a-z0-9_-]{0,47}$/
@@ -18,40 +19,6 @@ function documentHash(path) {
   const info = lstatSync(path)
   if (!info.isFile() || !info.size || info.size > 4 * 1024 * 1024) fail('Use a nonempty BRD file up to 4 MiB.')
   return createHash('sha256').update(readFileSync(path)).digest('hex')
-}
-
-// Bind final checks to tracked changes and untracked files, including edits made without a commit.
-function snapshot(root) {
-  const head = revision(root)
-  const hash = createHash('sha256').update(head ?? 'uncommitted')
-  const add = path => {
-    const info = lstatSync(join(root, path), { throwIfNoEntry: false })
-    hash.update(JSON.stringify([path, info?.mode, info?.size]))
-    if (info?.isSymbolicLink()) hash.update(readlinkSync(join(root, path)))
-    else if (info?.isFile()) {
-      if (info.size > 16 * 1024 * 1024) hash.update(String(info.mtimeMs))
-      else hash.update(readFileSync(join(root, path)))
-    }
-  }
-  if (existsSync(join(root, '.git'))) {
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
-      .split('\0').filter(Boolean)
-    const paths = git('ls-files', '-z', '--others', '--exclude-standard')
-    paths.push(...(head ? git('diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD', '--')
-      : git('ls-files', '-z', '--cached')))
-    for (const path of [...new Set(paths)].sort()) add(path)
-  } else {
-    const walk = dir => {
-      for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-        if (['.git', 'node_modules', '.venv', '__pycache__', '.arnstack'].includes(entry.name)) continue
-        const path = join(dir, entry.name)
-        if (entry.isDirectory()) walk(path)
-        else add(path)
-      }
-    }
-    walk('')
-  }
-  return hash.digest('hex')
 }
 
 // A large goal ships as ordered phases. Each phase is one reviewable, mergeable increment with its own checks.
@@ -130,7 +97,13 @@ function invalidate(run, id) {
     if (run.phases?.some(p => p.id === item.phase && p.status === 'shipped')) fail('Phase already shipped. Put the fix in the next phase or a new goal.')
     if (active(item)) fail('Resolve active downstream tasks before reopening work.')
     affected.add(item.id)
-    if (item.status === 'accepted' || item.id === id) item.status = 'queued'
+    const rejected = item.status === 'rejected'
+    // A check downstream of changed work verifies a new result, so it gets a fresh retry allowance.
+    if (item.status === 'accepted' || item.id === id || (rejected && isGate(item))) item.status = 'queued'
+    if (item.id === id ? rejected : isGate(item)) {
+      delete item.failures
+      delete item.staleRejects
+    }
     if (item.attempt) record(item, 'invalidated', { cause: id })
     delete item.revision
     delete item.snapshot
@@ -230,6 +203,7 @@ function change(run, root, args, options) {
   }
   if (action === 'track') return track(run, args)
   if (action === 'ship' && args.length === 3) return ship(run, root, id, value)
+  if (action === 'finish' && !value && run.deliveryEvidence && run.deliveryEvidence === line(id)) return
   if (action === 'finish' && !value && !run.deliveryEvidence) {
     if (!run.items.length || !run.items.every(i => i.status === 'accepted')) fail('Required checks remain open.')
     coverage(run, run.items)
@@ -245,12 +219,17 @@ function change(run, root, args, options) {
   if ((action === 'reserve' && !value) || (action === 'start' && value && !evidence)) {
     return begin(run, item, root, options, value, snapshot)
   }
-  if (action === 'reopen' && !value && ['blocked', 'accepted'].includes(item.status)) {
-    invalidate(run, id)
-    return
+  if (action === 'reopen') {
+    if (value !== undefined) fail('Use flow reopen <id>.')
+    if (item.status === 'queued') return
+    if (['blocked', 'accepted', 'rejected'].includes(item.status)) return invalidate(run, id)
+    fail(`Cannot reopen ${id} while it is ${item.status}. ` + ({ failed: 'Use flow retry once the cause changes.',
+      halted: 'Use flow reset with authorization.', cancelled: 'Use flow reset with authorization.',
+      abandoned: 'Use flow reset with authorization.' }[item.status] ?? 'Settle the active attempt first.'))
   }
   if (item.attempt !== integer(value)) fail('Stale attempt.')
   const note = line(evidence)
+  let stale = false
   if (action === 'delegate') {
     if (item.mode !== 'team-lead' || item.status !== 'running' || item.delegation || pending(item).length ||
         !run.items.some(i => i.lead === id)) fail('Expected a running lead with scoped children.')
@@ -266,6 +245,7 @@ function change(run, root, args, options) {
     }
     delete item.delegation
   }
+  if (action === 'attach' && item.stale) fail('Stale reservation. Restore the checkout or confirm termination and cancel the attempt.')
   if (['attach', 'lost', 'failed', 'retry', 'cancel', 'abandon', 'reset'].includes(action)) {
     return recover(run, item, action, note, tokens, cached)
   }
@@ -275,7 +255,9 @@ function change(run, root, args, options) {
     item.status = action === 'report' ? 'reported' : 'blocked'
     item.report = note
   } else if (item.status === 'reported' && action === 'accept') {
+    if (item.stale) fail(`The checkout changed during ${id} (${item.stale.join(', ')}). Restore those files and accept again, or reject and repeat the check.`)
     item.status = 'accepted'
+    delete item.staleRejects
     item.evidence = note
     item.revision = revision(root)
     // Intermediate checks are historical once both pass. The final pair covers the entire local checkout.
@@ -284,13 +266,23 @@ function change(run, root, args, options) {
       if (phase.every(i => i.status === 'accepted')) for (const i of phase) delete i.snapshot
     }
   } else if (['running', 'reported'].includes(item.status) && action === 'reject') {
-    item.failures = (item.failures ?? 0) + 1
-    item.status = item.failures >= 3 ? 'rejected' : 'queued'
+    // A check that saw a different checkout says nothing about the work. Repeat it without spending a retry.
+    if (item.snapshot) {
+      try { stale = changedPaths(root, item.snapshot, snapshot(root)).length > 0 }
+      catch { stale = true } // A failed comparison cannot certify a result. Still allow rejection.
+    }
+    // Three stale runs in a row mean something keeps changing the checkout during the check. Stop and report.
+    if (stale) item.staleRejects = (item.staleRejects ?? 0) + 1
+    else {
+      item.failures = (item.failures ?? 0) + 1
+      delete item.staleRejects
+    }
+    item.status = item.failures >= 3 || item.staleRejects >= 3 ? 'rejected' : 'queued'
     if (item.id === 'plan-review' && canRevise(run, item)) item.needsRevision = true
     item.report = note
     delete item.snapshot
   } else fail('Invalid transition or duplicate report.')
-  const failure = action === 'reject' ? (isGate(item) ? 'verification' : 'implementation') : undefined
+  const failure = action === 'reject' ? (stale ? 'stale' : isGate(item) ? 'verification' : 'implementation') : undefined
   record(item, action, { note, failure, revision: item.revision, tokens: tokens && Number(tokens), cachedTokens: cached && Number(cached) })
 }
 
@@ -331,17 +323,21 @@ function ship(run, root, id, evidence) {
   for (const item of items) delete item.snapshot
 }
 
+// Accepted checks on a changed checkout reopen. A check still in progress keeps its slot and is marked
+// stale with the changed paths, so status stays readable and the parent can restore the files or
+// reject and repeat the check.
 function checkFresh(run, root) {
   if (documentHash(run.brd) !== run.digest) fail('BRD changed. Reconcile existing tasks and start a new --goal.')
   run.requirements ??= sourceRequirements(run.brd)
+  // Staleness is transient. Keep it out of persisted state and assignment briefs.
   const checks = run.items.filter(i => i.snapshot)
-  if (checks.length) {
-    const current = snapshot(root)
-    for (const item of checks) {
-      if (item.snapshot === current) continue
-      if (active(item)) fail(`Stale ${item.id} attempt ${item.attempt} (${item.handle ?? item.request}). Confirm termination and settle the stale attempt first.`)
-      invalidate(run, item.id)
-    }
+  if (!checks.length) return
+  const current = snapshot(root)
+  for (const item of checks) {
+    const changed = changedPaths(root, item.snapshot, current)
+    if (!changed.length) continue
+    if (active(item)) Object.defineProperty(item, 'stale', { value: changed.slice(0, 10), configurable: true })
+    else invalidate(run, item.id)
   }
 }
 
@@ -412,7 +408,8 @@ export function orchestrate([command, ...argv]) {
     if (positionals[0] === 'history') return JSON.stringify({ id: item.id, status: item.status,
       attempt: item.attempt, handle: item.handle, resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
     checkFresh(current, root)
-    const { history, ...brief } = item
+    const { history, snapshot: checkout, ...brief } = item
+    if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject' && entry.failure !== 'stale')?.note
     const owner = current.items.find(i => i.id === item.lead)
     if (owner) brief.scope = owner.delegation ?? owner.evidence
     const phase = current.phases?.find(p => p.id === item.phase)
@@ -477,6 +474,7 @@ export function orchestrate([command, ...argv]) {
   }).join(', '))
   if (status.blocked.length) parts.push('blocked ' + status.reasons.map(([id, reason]) => id + ' ' + reason).join(', '))
   if (status.reconcile) parts.push('reconcile ' + status.reconcile.join(', '))
+  if (status.stale) parts.push('stale ' + status.stale.map(i => `${i.id} #${i.attempt} (changed ${i.changed.join(', ')}: restore or repeat the check)`).join(', '))
   if (status.resources) parts.push('resources ' + status.resources.map(r => r.id + '#' + r.attempt + ' ' + (r.liveness ?? 'unknown')).join(', '))
   if (status.questions) parts.push('decisions ' + status.questions.join(', '))
   if (status.paused) parts.push('budget reached')
