@@ -563,9 +563,11 @@ function analyze(config, session, { strict = false, record = false } = {}) {
         path => mapPath(up.pathMap, path), path => keep.has(path) ? mapPath(up.pathMap, path) : undefined)
       const ids = patchIds(git, parent, sha, variants) ?? [...patchId(git, base, full), ...(theirs === full ? [] : patchId(git, base, theirs))]
       if (ids.some(id => index.patches.has(id))) { status('present', { via: 'patch-id' }); continue }
-      const twin = ids.map(id => byPatch.get(id)).find(Boolean)
-      if (twin) { status('duplicate', { duplicateOf: twin }); continue }
-      ids.forEach(id => byPatch.set(id, sha))
+      // Only an earlier upstream makes a duplicate. A patch repeated within one upstream, e.g. a fix
+      // reapplied after its revert, is merged again because the commits between them may undo it.
+      const twin = ids.map(id => byPatch.get(id)).find(item => item && item.upstream !== up.name)
+      if (twin) { status('duplicate', { duplicateOf: twin.sha }); continue }
+      for (const id of ids) if (!byPatch.has(id)) byPatch.set(id, { upstream: up.name, sha })
 
       const paths = kept.map(change => change.path)
       const overlaps = [...new Set(paths.flatMap(path => conflicted.get(path) ?? []))]
