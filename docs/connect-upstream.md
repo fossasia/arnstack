@@ -103,7 +103,10 @@ objects the new branch needs to the fork's object store and needs no worktree.
 
 Check out the new branch, port each conflicting commit with the brief, and keep
 the `(cherry picked from commit <sha>)` line in its message, as
-`git cherry-pick -x` does. Run the plan again with `fork.ref` set to that
+`git cherry-pick -x` does. When the plan has conflicts but no `clean` rows,
+`apply` stops with `No clean upstream commits to apply` and creates no branch.
+Create the resolution branch yourself from `fork.ref`, for example
+`git branch upstream/2026-12 main`, and resolve the conflicts there. Run the plan again with `fork.ref` set to that
 branch. Ported commits are now `present` and later commits that depended on a
 conflict may have become clean. Repeat until the plan has no clean or
 conflicting rows, then review and push the branch through your usual process.
