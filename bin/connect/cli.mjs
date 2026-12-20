@@ -35,10 +35,20 @@ async function storage(dir, env) {
   if (env !== undefined) dir = join(dir, 'env', env)
   return {
     environments: () => localEnvironments(root),
-    register: entry => registerLocal(dir, entry),
+    register: entry => registerLocal(dir, entry, env),
     list: () => catalog.list(dir),
     publish: file => catalog.publish(dir, file, { environment: env }),
     remove: id => catalog.remove(dir, id),
+  }
+}
+
+// Published routes only enrich call matching. A write-only registry token can still publish without them.
+async function readable(store) {
+  try {
+    return await store.list()
+  } catch (error) {
+    if (/HTTP 403$/.test(error.message)) return []
+    throw error
   }
 }
 
@@ -61,7 +71,8 @@ function duplicates(entries) {
       const route = endpoint.exec(item.trim())
       let key
       if (route) {
-        const path = catalog.proseRoute(route[2]).replace(/\{[^}]+\}|(?<=\/):[\w-]+/g, '{}')
+        // Exact capability routes keep every path character; only contract prose loses trailing punctuation.
+        const path = (index < capabilities.length ? route[2] : catalog.proseRoute(route[2])).replace(/\{[^}]+\}|(?<=\/):[\w-]+/g, '{}')
         key = 'endpoint ' + route[1].toUpperCase() + ' ' + path
       } else if (index < capabilities.length) {
         key = 'capability ' + item.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -73,7 +84,7 @@ function duplicates(entries) {
   return [...groups].filter(([, ids]) => ids.size > 1).map(([hint, ids]) => ({ hint, services: [...ids] }))
 }
 
-function registerLocal(root, entry) {
+function registerLocal(root, entry, environment) {
   // Local ownership uses the canonical source path. Serialize replacements until publication finishes.
   const dir = join(root, 'agents')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -90,7 +101,7 @@ function registerLocal(root, entry) {
   try {
     writeFileSync(temp, JSON.stringify(entry), { flag: 'wx', mode: 0o600 })
     renameSync(temp, file)
-    return catalog.publish(root, file)
+    return catalog.publish(root, file, { environment })
   } finally {
     rmSync(temp, { force: true })
     rmdirSync(lock)
@@ -212,12 +223,12 @@ export async function connect([group, command, ...args]) {
       const { environments, syncServices } = await import('./indexer.mjs')
       const names = env === undefined ? environments(first) : []
       // Routes already published by other inventories or teams resolve cross-repository calls.
-      if (!names.length) return syncServices(first, (_, file) => store.publish(file), { env, known: await store.list() })
+      if (!names.length) return syncServices(first, (_, file) => store.publish(file), { env, known: await readable(store) })
       // An inventory with refs syncs every environment it names, each into its own namespace.
       const result = {}
       for (const name of names) {
         const target = await storage(values.catalog, name)
-        result[name] = await syncServices(first, (_, file) => target.publish(file), { env: name, known: await target.list() })
+        result[name] = await syncServices(first, (_, file) => target.publish(file), { env: name, known: await readable(target) })
       }
       return { environments: result }
     }

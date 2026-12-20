@@ -245,5 +245,10 @@ test('duplicate hints group RFC 3986 routes from capabilities and contract prose
   service('odata', { capabilities: ['POST /$batch', "GET /Products('{key}')"] })
   service('users', { contract: "POST /$batch, then\nGET /Products('{id}')." })
   service('other', { capabilities: ['GET /a?b', 'GET /a"b'] })
-  assert.deepEqual(run(['org', 'duplicates']).map(hint => hint.hint).sort(), ["endpoint GET /Products('{}')", 'endpoint POST /$batch'])
+  // Exact capability routes keep trailing path characters; only contract prose drops punctuation.
+  service('bang', { capabilities: ['GET /ping!'] })
+  service('plain', { capabilities: ['GET /ping'], contract: 'GET /status.' })
+  service('status', { capabilities: ['GET /status'] })
+  assert.deepEqual(run(['org', 'duplicates']).map(hint => hint.hint).sort(),
+    ["endpoint GET /Products('{}')", 'endpoint GET /status', 'endpoint POST /$batch'])
 })

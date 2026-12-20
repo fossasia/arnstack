@@ -184,6 +184,11 @@ export async function serveRegistry(configPath) {
               status = 400
               break
             }
+            // Registering an ID another team already holds is a conflict, not a permission problem.
+            if (action === 'register' && entry.team === user.team && (owner(entry.id) ?? user.team) !== user.team) {
+              status = 409
+              break
+            }
             if (entry.team !== user.team || (owner(entry.id) ?? user.team) !== user.team ||
                 (config.strict && entry.consumes.some(dep => !config.allowed(user.team, entry, lookup(env, dep))))) {
               status = 403

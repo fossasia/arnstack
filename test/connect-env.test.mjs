@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -258,4 +258,96 @@ test('drift ignores descriptive capabilities and recognizes contract-only servic
   const report = drift('dev', [updated, consumer], 'prod', [provider, consumer])
   assert.ok(report.risks.some(r => r.kind === 'breaks-consumer'))
   assert.deepEqual(report.order, ['bank'])
+})
+
+test('a ref snapshot reads a service folder that exists only on that branch, including executable files', async t => {
+  const w = workspace(t)
+  w.repo('mono', { main: { 'readme.md': 'x' }, develop: {
+    'svc-new/openapi.yaml': api(['/new/items']),
+    'svc-new/run.sh': '#!/bin/sh\n',
+    'svc-user/client.js': 'fetch("/new/items")\n',
+  } })
+  // An executable source file keeps its inferred dependency.
+  w.git('mono', 'checkout', '-q', 'develop')
+  chmodSync(join(w.dir, 'mono', 'svc-user', 'client.js'), 0o755)
+  w.git('mono', 'add', 'svc-user/client.js')
+  w.git('mono', 'commit', '-q', '-m', 'executable')
+  w.git('mono', 'checkout', '-q', 'main')
+  assert.equal(w.git('mono', 'ls-tree', 'develop', 'svc-user/client.js').split(' ')[0], '100755')
+  const refs = { dev: 'develop' }
+  const config = w.save('mono.json', { repositories: [
+    { path: 'mono/svc-new', id: 'svc-new', team: 'A', description: 'A', refs },
+    { path: 'mono/svc-user', id: 'svc-user', team: 'B', description: 'B', refs },
+  ] })
+  const result = await indexServices(config, { env: 'dev' })
+  const byId = Object.fromEntries(result.entries.map(entry => [entry.id, entry]))
+  assert.deepEqual(byId['svc-new'].capabilities, ['GET /new/items'])
+  assert.deepEqual(byId['svc-user'].consumes, ['svc-new'])
+  assert.equal(byId['svc-new'].commit, w.git('mono', 'rev-parse', 'develop'))
+  // Working-tree indexing still requires the folder to exist.
+  await assert.rejects(indexServices(config), /ENOENT|no such file/)
+})
+
+test('untracked files keep working-tree provenance from claiming HEAD', async t => {
+  const w = workspace(t)
+  w.repo('svc', { main: { 'openapi.yaml': api(['/x']) } })
+  const config = w.save('svc.json', { repositories: [{ path: 'svc', id: 'svc', team: 'T', description: 'S' }] })
+  assert.equal((await indexServices(config)).entries[0].commit, w.git('svc', 'rev-parse', 'HEAD'))
+  w.save('svc/extra.js', 'fetch("/x")\n')
+  const entry = (await indexServices(config)).entries[0]
+  assert.equal(entry.commit, undefined)
+  assert.equal(entry.ref, 'main')
+})
+
+test('drift matches methods for remaining calls and resolves stored wildcard calls in the target', () => {
+  const entry = (id, capabilities = [], calls = []) => validate({ id, team: 'T', description: id, capabilities, calls })
+  // b moved from GET to DELETE on the same path: the GET it relied on is gone, not "still called".
+  const prod = [entry('a', ['GET /x/{id}', 'DELETE /x/{id}']), entry('b', [], ['a GET /x/{id}']),
+    // c recorded its call before a published the route, so it is stored unresolved.
+    entry('c', [], ['* GET /x/{}']), entry('d', [], ['* ANY /x/{}'])]
+  const dev = [entry('a', ['DELETE /x/{id}']), entry('b', [], ['a DELETE /x/{id}']), entry('c', [], ['* GET /x/{}']), entry('d', [], ['* ANY /x/{}'])]
+  const breaks = drift('dev', dev, 'production', prod).risks.filter(r => r.kind === 'breaks-consumer')
+  assert.deepEqual(breaks.map(r => [r.consumer, /first or together/.test(r.advice)]).sort(), [['b', true], ['c', false]])
+  // Two live providers for one wildcard call stay ambiguous and are not attributed.
+  const twice = [...prod, entry('e', ['GET /x/{id}'])]
+  assert.deepEqual(drift('dev', [...dev, entry('e', ['GET /x/{id}'])], 'production', twice).risks.filter(r => r.consumer === 'c'), [])
+})
+
+test('agent registration is scoped, write-only registry tokens can sync, and taken IDs conflict', async t => {
+  const w = workspace(t)
+  const all = ['read', 'write', 'check']
+  const config = w.save('registry.json', { database: 'reg.db', port: 0, tokens: [
+    { subject: 'core', team: 'Core', scopes: all, sha256: hash('core') },
+    { subject: 'writer', team: 'Core', scopes: ['write'], sha256: hash('writer') },
+    { subject: 'other', team: 'Other', scopes: all, sha256: hash('other') },
+  ] })
+  const server = await serveRegistry(config)
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const url = 'http://127.0.0.1:' + server.address().port
+  w.save('svc/openapi.json', { openapi: '3.0.0', paths: { '/v1/x': { get: {} } } })
+  const inventory = w.save('org.json', { repositories: [{ path: 'svc', id: 'svc', team: 'Core', description: 'S' }] })
+  const { connect } = await import('../bin/connect/cli.mjs')
+  // In process: the registry runs in this process, so a blocking child process would deadlock it.
+  const saved = { registry: process.env.ARNSTACK_REGISTRY, token: process.env.ARNSTACK_REGISTRY_TOKEN }
+  t.after(() => {
+    for (const [key, value] of [['ARNSTACK_REGISTRY', saved.registry], ['ARNSTACK_REGISTRY_TOKEN', saved.token]])
+      if (value === undefined) delete process.env[key]; else process.env[key] = value
+  })
+  Object.assign(process.env, { ARNSTACK_REGISTRY: url, ARNSTACK_REGISTRY_TOKEN: 'writer' })
+  assert.equal((await connect(['org', 'sync', inventory, '--env', 'dev'])).entries[0].id, 'svc')
+  assert.deepEqual((await registryClient(url, 'core', 'dev').list()).map(e => e.id), ['svc'])
+  // Another team registering an agent under a taken ID gets a conflict, not a permission error.
+  const agent = validate({ id: 'svc', team: 'Other', description: 'x', agent: 'http://127.0.0.1:9/a2a' })
+  await assert.rejects(registryClient(url, 'other', 'dev').register(agent), /HTTP 409/)
+  await assert.rejects(registryClient(url, 'other', 'dev').register({ ...agent, team: 'Core' }), /HTTP 403/)
+  // A local registration in an environment stores that environment.
+  const catalog = join(w.dir, 'catalog')
+  mkdirSync(catalog)
+  const { serveAgent } = await import('../bin/connect/a2a.mjs')
+  const card = await serveAgent({ id: 'helper', team: 'Core', description: 'Helps' }, { port: 0 })
+  t.after(() => new Promise(resolve => card.close(resolve)))
+  delete process.env.ARNSTACK_REGISTRY
+  const entry = await connect(['agent', 'register', 'helper', 'Core', '--url', card.agentUrl, '--catalog', catalog, '--env', 'dev'])
+  assert.equal(entry.environment, 'dev')
+  assert.equal(list(join(catalog, 'env', 'dev'))[0].environment, 'dev')
 })
