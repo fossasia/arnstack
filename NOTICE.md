@@ -35,6 +35,16 @@ Copyright (c) 2026 Garry Tan. [MIT license](licenses/gstack.txt). The [review ch
 
 Arnstack integrates with [T3 Code](https://github.com/pingdotgg/t3code) host capabilities when running inside T3 Code—including worktrees, `t3.json` discovery, `delegate_task`, PR watches (`watch_pull_request`), CI logs, Antigravity Gemini review (`agy-loop`), and preview/device tools—without bundling T3 Code source files. See the [T3 integration guide](skills/orchestrator/references/t3.md).
 
+## Memory design references
+
+The cross-project memory (`skills/orchestrator/scripts/memory*.mjs`) is original Arnstack code. No third-party source files are copied. Its design follows published behavior from these projects:
+
+- [claude-mem](https://github.com/thedotmack/claude-mem) (Apache-2.0): per-agent hook adapters that normalize payloads, a capped context index at session start with search for details, `<private>` tag stripping, and skipping context injection on resume.
+- [Supermemory's Claude Code plugin](https://github.com/supermemoryai/claude-supermemory) (MIT): prompt-time recall deduplicated per session, plus redaction of tokens, bearer strings, private keys and credentials in URLs.
+- [T3 Code](https://github.com/pingdotgg/t3code) (MIT): token-budgeted context handoff that keeps the original request and recent turns first.
+- [Letta](https://github.com/letta-ai/letta) (Apache-2.0) memory blocks and [mem0](https://github.com/mem0ai/mem0) (Apache-2.0): character-limited memory sections and duplicate merging before adding a memory.
+- Hook formats follow the public documentation for Claude Code, OpenAI Codex, Gemini CLI and Kiro.
+
 ## Portfolio
 
 The docs theme and deployment workflow adapt [Arnav Angarkar’s portfolio](https://github.com/ArnavBallinCode/ArnavBallinCode.github.io/tree/7e6fedd1976cd6dd81a7c0e7eba8e7538186651e) under its [MIT license](licenses/portfolio.txt). The site serves Inter and JetBrains Mono locally with their SIL Open Font License files.

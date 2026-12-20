@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { defaultAgents, executeSkillInstall, listBundledSkills, planSkillInstall } from './install.mjs'
-import { getSupportedAgents } from 'skills'
 import { orchestrate } from '../skills/orchestrator/scripts/orchestrate.mjs'
+import { memoryActions, memoryCommand } from '../skills/orchestrator/scripts/memory.mjs'
 import { projectCommand, projectGuidance, projectRoot } from '../skills/orchestrator/scripts/project.mjs'
 import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
@@ -31,23 +30,38 @@ arnstack [install] [--global | --project] [--list] [--dry-run]
                    [--skill <name>...] [--agent <name>...] [--prefix str]
                    [--on-conflict skip|rename|overwrite] [--force] [--yes]
 Defaults to global installation for Codex, Claude Code and Antigravity (shared with T3 Code).
+A global install also connects memory hooks for the --agent list (or the defaults plus agents found); --no-memory skips it.
 --project installs at the nearest initialized project or Git root.
 --on-conflict defaults to skip so existing project or user skills are kept untouched.
 arnstack init [directory] [--dry-run] [--mode direct|team-lead|orchestrator]
               [--effort economy|balanced|thorough] [--learning private|review|off]
               [--tracking ask|github|off]
 arnstack memory show|scan [--approve <fingerprint>]|forget
+arnstack memory note "<text>" [--global] [--kind decision|context|preference|fact|todo|summary|lesson] [--tag t] [--pin]
+arnstack recall "<query>" [--project | --global | --all] [--limit N]
+arnstack memory context [--budget chars] [--query text] | notes [--global|--all] | remove <id>
+arnstack memory sessions | workspace | register | status | compact [--dry-run] | export [--format md|json]
+arnstack memory config [key [value]] | wipe --project|--global|--all --yes
+arnstack memory hooks install|uninstall|status [--agent claude|codex|gemini|kiro|antigravity] [--dry-run] [--node path]
+arnstack memory hook <agent> <event>  (called by agent hooks with JSON on stdin)
 arnstack roles show|set <role> [--tier t] [--model id] [--reasoning low|medium|high]|clear <role>
 arnstack checkpoint save|show <goal-id>`)
   process.exit(0)
 }
 
 try {
+  if (!(args[0] === 'memory' && args[1] === 'hook')) await refreshMemoryRuntime()
   if (args[0] === 'setup') {
     await setup(args.slice(1))
   } else if (['run', 'status', 'resume', 'flow'].includes(args[0])) {
     const response = orchestrate(args)
     if (response) console.log(response)
+  } else if (args[0] === 'recall' || (args[0] === 'memory' && memoryActions.includes(args[1]))) {
+    const result = await memoryCommand(args[0] === 'recall' ? args : args.slice(1))
+    if (typeof result?.text === 'string' && Object.keys(result).length === 1) {
+      if (result.text) process.stdout.write(result.text + '\n')
+    } else console.log(JSON.stringify(result, null, 2))
+    if (result?.errors?.length && !result.agents?.length) process.exitCode = 1
   } else if (['init', 'memory', 'checkpoint', 'roles'].includes(args[0])) {
     console.log(JSON.stringify(projectCommand(args), null, 2))
   } else if (!args.length || args[0].startsWith('-')) {
@@ -60,7 +74,31 @@ try {
   process.exitCode = 1
 }
 
-const knownAgents = new Set(getSupportedAgents().map(a => a.id))
+// The skills installer is loaded only when needed so memory hooks start quickly.
+function installer() { return import('./install.mjs') }
+async function knownAgentSet() {
+  const { getSupportedAgents } = await import('skills')
+  return new Set(getSupportedAgents().map(a => a.id))
+}
+
+// Memory hooks follow the agents named with --agent. Without --agent they follow the default agents
+// plus agents found on this machine.
+async function connectMemory(agents, explicit, dryRun) {
+  const memoryAgentNames = { codex: 'codex', 'claude-code': 'claude', 'antigravity-cli': 'antigravity', 'gemini-cli': 'gemini', kiro: 'kiro', 'kiro-cli': 'kiro' }
+  const { detectAgents, manageIntegrations } = await import('../skills/orchestrator/scripts/memory-hooks.mjs')
+  const named = agents.map(a => memoryAgentNames[a]).filter(Boolean)
+  const chosen = [...new Set(explicit ? named : [...named, ...detectAgents()])]
+  if (!chosen.length) return null
+  return manageIntegrations(['install', ...chosen.flatMap(a => ['--agent', a]), ...(dryRun ? ['--dry-run'] : [])])
+}
+
+// After an upgrade, refresh the private copy of the memory scripts that installed hooks run.
+async function refreshMemoryRuntime() {
+  try {
+    const { refreshRuntimeIfStale } = await import('../skills/orchestrator/scripts/memory-hooks.mjs')
+    refreshRuntimeIfStale()
+  } catch {}
+}
 
 function expandMultiFlags(argv, flags, filter) {
   const out = []
@@ -116,6 +154,8 @@ function formatCollisions(collisions) {
 }
 
 async function setup(args) {
+  const { defaultAgents, planSkillInstall } = await installer()
+  const knownAgents = await knownAgentSet()
   const normalized = expandMultiFlags(args, ['--agent', '-a'], (_, value) => knownAgents.has(value))
   const { values, positionals } = parseArgs({
     args: normalized, allowPositionals: true, options: {
@@ -156,6 +196,9 @@ async function setup(args) {
     '--agent', ...agents,
   ], root)
   if (process.exitCode === 0) {
+    try {
+      await memoryCommand(['register'], { cwd: root })
+    } catch {}
     console.log('Ready in ' + root + '. Restart your agent session and try $debug or $orchestrator.')
   }
 }
@@ -176,7 +219,10 @@ async function confirmProject(cwd, action, collisions = [], onConflict = 'skip')
 }
 
 async function install(args, target) {
+  const { defaultAgents, executeSkillInstall, listBundledSkills, planSkillInstall } = await installer()
   const project = args.includes('--project')
+  const skipMemory = args.includes('--no-memory')
+  args = args.filter(arg => arg !== '--no-memory' && arg !== '--memory')
   args = expandMultiFlags(
     args.map(arg => arg === 'conductor' ? 'orchestrator' : arg.replace(/^--skill=conductor$/, '--skill=orchestrator')),
     ['--skill', '-s', '--agent', '-a']
@@ -227,11 +273,13 @@ async function install(args, target) {
   const guidance = project ? projectGuidance(cwd) : { projectRules: [], projectSkills: [] }
 
   if (values['dry-run']) {
+    const memory = !project && !skipMemory ? await connectMemory(agents, !!values.agent?.length, true).catch(error => ({ error: error.message })) : null
     console.log(JSON.stringify({
       scope, root: cwd, agents, skills: plan.selected,
       toInstall: plan.install, rename: plan.rename, onConflict,
       ...(values.prefix && { prefix: values.prefix }),
       ...guidance, collisions: plan.collisions,
+      ...(memory && { memory }),
     }, null, 2))
     process.exitCode = 0
     return
@@ -254,6 +302,20 @@ async function install(args, target) {
     for (const fail of result.failed) console.error(`${fail.skill} (${fail.agent}): ${fail.message}`)
     process.exitCode = 1
     return
+  }
+  if (!project && !skipMemory) {
+    try {
+      const memory = await connectMemory(agents, !!values.agent?.length, false)
+      if (memory?.agents.length) {
+        console.log(`Connected cross-project memory for ${memory.agents.map(a => a.agent).join(', ')} (undo: arnstack memory hooks uninstall).`)
+        for (const note of memory.notes) console.log(note)
+      }
+      for (const error of memory?.errors ?? []) console.error(`Memory hooks for ${error.agent} skipped: ${error.message}`)
+    } catch (error) {
+      console.error('Memory hooks skipped: ' + error.message)
+    }
+  } else if (project) {
+    try { await memoryCommand(['register'], { cwd }) } catch {}
   }
   process.exitCode = 0
 }
