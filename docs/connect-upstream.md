@@ -46,7 +46,10 @@ to the checkouts. Paths are relative to the config.
   `limit` caps the commits examined per run, 5000 by default, oldest first.
 - Files the fork deleted since the fork point, and new files in directories
   it deleted, are dropped from upstream commits and listed per commit. Set
-  `keepDeleted: true` to report them as conflicts instead.
+  `keepDeleted: true` to keep them instead. Those changes then go through the
+  normal merge analysis and may be clean or conflicting: a change to a deleted
+  file usually conflicts, while a new file in a deleted directory merges
+  cleanly and recreates that directory.
 
 ## Review a plan, then apply it
 
