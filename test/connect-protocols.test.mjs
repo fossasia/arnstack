@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
@@ -169,4 +169,24 @@ test('MCP answers ping while eight slow lookups run and queues the rest', () => 
   const calls = replies.slice(3)
   assert.deepEqual(calls.map(reply => reply.id).sort((a, b) => a - b), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   assert.equal(Math.max(...calls.map(reply => JSON.parse(reply.result.content[0].text))), 8)
+})
+
+test('MCP stops reading when stdout fails during a lookup reply', async () => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { serveMcp } from './bin/connect/protocols.mjs'
+    await serveMcp({ codekb: async () => { await new Promise(resolve => setTimeout(resolve, 100)); return ['slow'] } })
+  `], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const send = (id, method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+  send(0, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  await once(child.stdout, 'data')
+  send(undefined, 'notifications/initialized')
+  child.stdout.destroy()
+  send(1, 'tools/call', { name: 'codekb', arguments: { query: 'x' } })
+  // stdin stays open: the server must exit on its own after the failed reply.
+  const timer = setTimeout(() => child.kill(), 5000)
+  const [code, signal] = await once(child, 'exit')
+  clearTimeout(timer)
+  assert.equal(signal, null, 'server kept reading after stdout failed')
+  assert.notEqual(code, 0)
+  child.stdin.destroy()
 })

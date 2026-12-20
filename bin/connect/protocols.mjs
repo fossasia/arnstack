@@ -84,29 +84,42 @@ export async function serveMcp(handlers) {
   }
 
   // Answer cheap requests at once. Run at most 8 lookups, queue the rest and keep stdout backpressure.
+  // A stdout failure stops reading and drops queued lookups; running ones settle before it is thrown.
   const running = new Set(), queued = []
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
   let failure
+  function stop(error) {
+    failure ??= error
+    queued.length = 0
+    input.close()
+  }
+  process.stdout.on('error', stop)
   async function send(reply) {
-    if (reply && !process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
+    if (reply && !failure && !process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
   }
   function start() {
-    while (running.size < 8 && queued.length) {
-      const job = queued.shift()().then(send).catch(error => { failure ??= error })
+    while (!failure && running.size < 8 && queued.length) {
+      const job = queued.shift()().then(send).catch(stop)
         .finally(() => { running.delete(job); start() })
       running.add(job)
     }
   }
-  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-    const reply = dispatch(line)
-    if (typeof reply !== 'function') await send(reply)
-    else {
-      queued.push(reply)
-      start()
-      // Bound memory for a client that floods lookups.
-      while (queued.length >= 256) await Promise.race(running)
+  try {
+    for await (const line of input) {
+      if (failure) break
+      const reply = dispatch(line)
+      if (typeof reply !== 'function') await send(reply).catch(stop)
+      else {
+        queued.push(reply)
+        start()
+        // Bound memory for a client that floods lookups.
+        while (!failure && queued.length >= 256) await Promise.race(running)
+      }
     }
+    while (running.size) await Promise.race(running)
+  } finally {
+    process.stdout.off('error', stop)
   }
-  while (running.size) await Promise.race(running)
   if (failure) throw failure
 }
 
