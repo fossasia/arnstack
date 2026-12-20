@@ -35,6 +35,23 @@ export function declaredRoutes(entry) {
   return paths
 }
 
+const wholeParam = /^(?:\{[^}]+\}|:\w[\w-]*)$/
+const dynamicPart = /\{[^}]*\}/
+const decode = text => { try { return decodeURIComponent(text) } catch { return text } }
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// One route-template segment against one call segment. A parameter may fill the whole segment
+// ({id}, :id) or sit inside literal text (Products('{key}')). Interpolated call segments only fill
+// whole parameters, because their value is unknown.
+export function segmentFits(template, part = '') {
+  if (template === part) return true
+  if (wholeParam.test(template)) return part !== ''
+  if (dynamicPart.test(part)) return false
+  if (!dynamicPart.test(template)) return decode(template) === decode(part)
+  const pattern = template.split(/\{[^}]+\}/).map(text => literal(decode(text))).join('(.+?)')
+  return new RegExp('^' + pattern + '$', 's').test(decode(part))
+}
+
 export function serviceId(value) {
   if (typeof value !== 'string' || !identifier.test(value)) throw new Error('Invalid service id')
   return value

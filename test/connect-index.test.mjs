@@ -200,6 +200,10 @@ test('RFC 3986 path characters in OpenAPI, gateway and contract routes index and
   assert.deepEqual(result.entries[0].capabilities, ["GET /Products('{key}')", 'GET /a;v=1/~x,y!*&=', 'POST /$batch'])
   assert.deepEqual(result.entries.find(e => e.id === 'edge').capabilities, ['ANY /ok/(v1)'])
   assert.deepEqual(result.entries.find(e => e.id === 'client').consumes, ['odata', 'users'])
+  // Each call resolves on its own, including a parameter embedded inside a segment.
+  assert.deepEqual(result.evidence.filter(e => e.kind === 'http').map(e => [e.line, e.target, e.route]), [
+    [1, 'odata', '/$batch'], [2, 'users', '/users/@me'], [3, 'odata', "/Products('{key}')"],
+  ])
   for (const path of ['/a b', '/a"b', '/a\\b', '/a?b', '/a#b', '/a\u0000', '/%zz', '/a\u00e9']) {
     save('bad/openapi.json', { paths: { [path]: { get: {} } } })
     await assert.rejects(indexServices(save('bad.json', { repositories: [{ path: 'bad', ...accounts }] })), /Invalid inventory route/, path)

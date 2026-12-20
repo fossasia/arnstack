@@ -1,10 +1,10 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { parse } from 'yaml'
-import { envName, isRoutePath, declaredRoutes, validate } from './catalog.mjs'
+import { envName, isRoutePath, declaredRoutes, segmentFits, validate } from './catalog.mjs'
 import { gatewayRoutes, searchComponents } from './inventory.mjs'
 
 const excluded = /^(?:\.|node_modules$|vendor$|target$|build$|dist$|coverage$|__pycache__$)|(?:secret|credential|password|private[-_]?key|token|config\.|settings\.)/i
@@ -30,12 +30,25 @@ function refsOf(repo) {
 }
 
 // Read one committed tree into a private scratch directory without touching the checkout.
-async function snapshot(root, ref, scratch) {
+// The configured path may exist only on the selected ref, so start Git from its nearest existing
+// ancestor and keep the missing tail as part of the subtree to read.
+async function snapshot(target, ref, scratch) {
+  let existing = target
+  const tail = []
+  while (!existsSync(existing)) {
+    const up = dirname(existing)
+    if (up === existing) throw new Error('Repository path not found')
+    tail.unshift(basename(existing))
+    existing = up
+  }
+  const root = realpathSync(existing)
+  if (!lstatSync(root).isDirectory()) throw new Error('Expected a repository directory')
   const { runner } = await import('./upstream.mjs')
   const git = runner(root)
   const commit = git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim()
   // A repository path inside a larger checkout (a monorepo service) indexes only its own subtree.
-  const prefix = git(['rev-parse', '--show-prefix'], { raw: true }).stdout.toString('utf8').replace(/\/?\n$/, '')
+  const here = git(['rev-parse', '--show-prefix'], { raw: true }).stdout.toString('utf8').replace(/\/?\n$/, '')
+  const prefix = [here, ...tail].filter(Boolean).join('/')
   let tree = commit
   if (prefix) {
     // rev:path takes the rest as a path, so check the object type separately.
@@ -51,7 +64,8 @@ async function snapshot(root, ref, scratch) {
     const [mode, type, oid, size] = meta.split(/\s+/)
     const metadataFile = /\.(?:json|ya?ml)$/i.test(path)
     // Same limits as the working-tree walk: sources up to 1 MiB, metadata up to 4 MiB.
-    if (type !== 'blob' || !/^1006[0-7]{2}$/.test(mode) || Number(size) > (metadataFile ? 4 : 1) * 1024 * 1024) continue
+    // Regular and executable files; symlinks (120000) and submodules are skipped.
+    if (type !== 'blob' || !/^100(?:644|755)$/.test(mode) || Number(size) > (metadataFile ? 4 : 1) * 1024 * 1024) continue
     // Tree entries may hold \\ or : which Windows treats as separators or drive and stream markers.
     if (/[\\:\0]/.test(path) || path.split('/').some(part => excluded.test(part) || part === '..')) continue
     if (!resolve(dir, path).startsWith(dir + sep)) continue
@@ -90,7 +104,8 @@ async function provenance(root) {
   const commit = git(['rev-parse', '--verify', '-q', 'HEAD'], { ok: [0, 1] }).trim()
   // The runner returns latin1 byte strings; branch names are UTF-8.
   const branch = Buffer.from(git(['symbolic-ref', '--short', '-q', 'HEAD'], { ok: [0, 1] }), 'latin1').toString('utf8').trim()
-  const dirty = git(['status', '--porcelain', '--untracked-files=no', '--', '.']).trim() !== ''
+  // Untracked files are indexed too, so they also keep the result from being attributed to HEAD.
+  const dirty = git(['status', '--porcelain', '--', '.']).trim() !== ''
   return { ...(branch && { ref: branch }), ...(commit && !dirty && { commit }) }
 }
 
@@ -163,10 +178,6 @@ function interpolated({ 0: text, groups: { prefix, quote, path } }) {
   return !head.includes('${') && (!/\{/.test(head) || /f/i.test(prefix))
 }
 
-function decoded(segment) {
-  try { return decodeURIComponent(segment) } catch { return segment }
-}
-
 // Top-level text of an object literal that opens and closes on this line.
 function objectLiteral(text) {
   let depth = 0, top = '', quote
@@ -230,23 +241,25 @@ async function scan(configFile, env, scratch, known) {
   }
 
   for (const repo of config.repositories ?? []) {
-    const checkout = realpathSync(resolve(base, repo.path))
     const refs = refsOf(repo)
-    let root = checkout, origin = {}
+    let root, origin = {}
     if (env !== undefined && Object.keys(refs).length) {
       // A repository with refs joins only the environments it names.
       if (!Object.hasOwn(refs, env)) {
         skipped.push({ path: repo.path, environment: env, reason: 'no ref for this environment' })
         continue
       }
-      const tree = await snapshot(checkout, refs[env], scratch)
+      const tree = await snapshot(resolve(base, repo.path), refs[env], scratch)
       if (!tree.root) {
         skipped.push({ path: repo.path, environment: env, reason: 'path missing at ' + refs[env] })
         continue
       }
       root = tree.root
       origin = { ref: refs[env], commit: tree.commit }
-    } else origin = await provenance(checkout)
+    } else {
+      root = realpathSync(resolve(base, repo.path))
+      origin = await provenance(root)
+    }
     const manifest = metadata(root, repo.manifest, ['arnstack.service.json', 'connect.json'])
     const api = metadata(root, repo.openapi, ['openapi.json', 'openapi.yaml', 'openapi.yml'])
     const pkg = metadata(root, undefined, ['package.json']).data
@@ -347,7 +360,7 @@ async function scan(configFile, env, scratch, known) {
             const pattern = route.path.split('/')
             const greedy = /^\{[^}]+\+\}$/.test(pattern.at(-1))
             return (greedy ? parts.length >= pattern.length : parts.length === pattern.length) && pattern.every((part, i) =>
-              /^(?:\{[^}]+\}|:\w[\w-]*)$/.test(part) ? !!parts[i] : !dynamic.test(parts[i]) && decoded(part) === decoded(parts[i]))
+              segmentFits(part, parts[i]))
           })
           const owners = unique(matches.map(route => route.id))
           if (!owners.length && prefixes.has(parts[1])) {

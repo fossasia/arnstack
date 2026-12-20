@@ -1,4 +1,4 @@
-import { declaredRoutes, envName } from './catalog.mjs'
+import { declaredRoutes, envName, segmentFits } from './catalog.mjs'
 
 const diff = (before = [], after = []) => {
   const old = new Set(before), now = new Set(after)
@@ -8,21 +8,22 @@ const split = call => {
   const [provider, method, path] = call.split(' ')
   return { provider, method, path }
 }
-const param = /^(?:\{[^}]*\}|:\w[\w-]*)$/
 // A template matches a concrete or normalized ({}) path segment by segment.
 const fits = (template, path) => {
   if (!template || !path) return false
   const a = template.split('/'), b = path.split('/')
   const greedy = /^\{[^}]+\+\}$/.test(a.at(-1))
-  return (greedy ? b.length >= a.length : a.length === b.length) &&
-    a.every((part, i) => param.test(part) ? !!b[i] : part === b[i])
+  return (greedy ? b.length >= a.length : a.length === b.length) && a.every((part, i) => segmentFits(part, b[i]))
 }
 // A recorded call is "<provider> <METHOD|ANY> <route template>", or "* <METHOD|ANY> <path>" when unresolved.
 const serves = (entry, { method, path }) => !!entry && entry.routes.some(route =>
   (route.method === method || route.method === 'ANY' || method === 'ANY') && fits(route.path, path))
+// ANY on either side might still be the same request, so it counts as remaining.
+const sameMethod = (a, b) => a === b || a === 'ANY' || b === 'ANY'
 const still = (entry, provider, need) => (entry?.calls ?? []).some(call => {
   const own = split(call)
-  return (own.provider === provider && own.path === need.path) || (own.provider === '*' && fits(need.path, own.path))
+  return sameMethod(own.method, need.method) &&
+    ((own.provider === provider && own.path === need.path) || (own.provider === '*' && fits(need.path, own.path)))
 })
 
 // Compare a candidate environment (e.g. dev) with a target (e.g. production) and
@@ -45,6 +46,13 @@ export function drift(fromName, fromEntries, toName, toEntries) {
       if (delta.added.length || delta.removed.length) change[field] = delta
     }
     if (Object.keys(change).length > 1) changed.push(change)
+  }
+
+  // A call stored unresolved may match a route published since. Attribute it only to a single owner.
+  function resolve(need, consumer) {
+    if (need.provider !== '*') return need
+    const owners = [...to.values()].filter(entry => entry.id !== consumer && serves(entry, need))
+    return owners.length === 1 ? { ...need, provider: owners[0].id } : need
   }
 
   for (const [id, next] of from) {
@@ -78,7 +86,7 @@ export function drift(fromName, fromEntries, toName, toEntries) {
     for (const [consumer, entry] of to) {
       if (consumer === id) continue
       for (const call of entry.calls ?? []) {
-        const need = split(call)
+        const need = resolve(split(call), consumer)
         if (need.provider !== id || !serves(live, need) || serves(next, need)) continue
         const migrated = from.has(consumer) && !still(from.get(consumer), id, need)
         const where = from.has(consumer) ? 'both environments' : toName
