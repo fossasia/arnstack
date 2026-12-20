@@ -510,3 +510,39 @@ test('fork renames are detected in SHA-256 repositories', t => {
   assert.equal(plan.commits[0].status, 'clean')
   assert.deepEqual(plan.commits[0].files, ['core/util.py'])
 })
+
+const utf8 = value => Buffer.byteLength(JSON.stringify(value))
+const wide = (count, label, width) => Array.from({ length: count }, (_, i) => label + ' ' + (i + 1) + ' ' + '漢'.repeat(width)).join('\n') + '\n'
+
+test('conflict briefs are measured in UTF-8 bytes including messages and file metadata', t => {
+  const w = workspace(t)
+  const up = w.repo('upstream')
+  up.commit('base', { 'a.py': wide(40, 'line', 100), 'b.py': lines(5) })
+  execFileSync('git', ['clone', '-q', up.path, join(w.root, 'fork')])
+  const fork = w.repo('fork')
+  fork.commit('fork edit', { 'a.py': wide(40, 'fork', 100), 'b.py': lines(5).replace('line 3', 'fork 3') })
+  up.commit('upstream edit\n\n' + '説明'.repeat(1500), { 'a.py': wide(40, 'upstream', 100), 'b.py': lines(5).replace('line 3', 'upstream 3') })
+  const plan = upstreamPlan(w.config({ fork: { path: 'fork' }, upstreams: [{ name: 'up', path: 'upstream' }] }))
+  const [brief] = plan.briefs
+  assert.equal(plan.commits[0].status, 'conflict')
+  assert.ok(utf8(brief) <= 16384, 'brief is ' + utf8(brief) + ' bytes')
+  assert.ok(Buffer.byteLength(brief.message) <= 4096)
+  assert.equal(brief.truncated, true)
+  assert.deepEqual(brief.files.map(file => [file.file, file.hunks.length]), [['a.py', 0], ['b.py', 1]])
+})
+
+test('the plan caps all conflict briefs together in UTF-8 bytes', t => {
+  const w = workspace(t)
+  const up = w.repo('upstream')
+  const files = Array.from({ length: 24 }, (_, i) => 'f' + i + '.py')
+  up.commit('base', Object.fromEntries(files.map(file => [file, wide(40, 'line', 33)])))
+  execFileSync('git', ['clone', '-q', up.path, join(w.root, 'fork')])
+  w.repo('fork').commit('fork edit', Object.fromEntries(files.map(file => [file, wide(40, 'fork', 33)])))
+  for (const file of files) up.commit('upstream ' + file, { [file]: wide(40, 'upstream', 33) })
+  const plan = upstreamPlan(w.config({ fork: { path: 'fork' }, upstreams: [{ name: 'up', path: 'upstream' }] }))
+  assert.equal(plan.summary.conflict, 24)
+  assert.ok(utf8(plan.briefs) <= 256 * 1024, 'briefs are ' + utf8(plan.briefs) + ' bytes')
+  assert.ok(plan.briefs.every(brief => utf8(brief) <= 16384))
+  assert.ok(plan.briefs.some(brief => brief.truncated))
+  assert.equal(plan.briefs.length + (plan.briefsOmitted ?? 0), 24)
+})

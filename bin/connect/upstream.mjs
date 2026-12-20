@@ -472,6 +472,41 @@ function hunks(content) {
   return found
 }
 
+// Briefs are measured as compact JSON in UTF-8 bytes, all fields included.
+const jsonBytes = value => Buffer.byteLength(JSON.stringify(value))
+
+function cut(value, max) {
+  const buffer = Buffer.from(value, 'utf8')
+  if (buffer.length <= max) return value
+  let end = max
+  while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--
+  return buffer.subarray(0, end).toString('utf8')
+}
+
+// Fills a brief up to cap bytes: the message first, then each file, then its hunks while they fit.
+// Anything left out marks the brief truncated. Returns nothing when not even the bare brief fits.
+function conflictBrief(head, conflicts, cap) {
+  const brief = { ...head, message: cut(head.message, limits.message), files: [], truncated: true }
+  if (jsonBytes(brief) > cap) brief.message = ''
+  if (jsonBytes(brief) > cap) return
+  let truncated = brief.message !== head.message, total = jsonBytes(brief)
+  for (const { file, type, hunks: found } of conflicts) {
+    const item = { file, type, hunks: [] }
+    const extra = jsonBytes(item) + (brief.files.length ? 1 : 0)
+    if (total + extra > cap) { truncated = true; break }
+    brief.files.push(item)
+    total += extra
+    for (const hunk of found ?? []) {
+      const more = jsonBytes(hunk) + (item.hunks.length ? 1 : 0)
+      if (total + more > cap) { truncated = true; continue }
+      item.hunks.push(hunk)
+      total += more
+    }
+  }
+  if (!truncated) delete brief.truncated
+  return brief
+}
+
 // Analysis --------------------------------------------------------------------
 
 function analyze(config, session, { strict = false, record = false } = {}) {
@@ -487,7 +522,8 @@ function analyze(config, session, { strict = false, record = false } = {}) {
   const indexes = new Map()
   const rows = [], bySha = new Map(), byPatch = new Map(), briefs = [], applied = [], reports = []
   const conflicted = new Map()
-  let tip = forkTip, tipTree = forkTree, briefBytes = 0
+  // briefBytes counts the briefs array as compact JSON, brackets and commas included.
+  let tip = forkTip, tipTree = forkTree, briefBytes = 2, omitted = 0
 
   config.upstreams.forEach((up, position) => {
     const { head, since } = session.heads[position]
@@ -624,18 +660,10 @@ function analyze(config, session, { strict = false, record = false } = {}) {
       row.conflicts = conflicts.map(({ file, type, hunks }) => ({ file, type, ...(hunks && { hunks: hunks.length }) }))
       status('conflict')
       const { message } = parseCommit(git(['cat-file', 'commit', sha]))
-      const brief = { upstream: up.name, sha, subject: row.subject, message: text(message).slice(0, limits.message), files: [] }
-      let size = 0
-      for (const { file, type, hunks: found } of conflicts) {
-        const item = { file, type, hunks: [] }
-        for (const hunk of found ?? []) {
-          if (size + hunk.text.length > limits.commitBrief || briefBytes + size + hunk.text.length > limits.briefs) { brief.truncated = true; break }
-          size += hunk.text.length
-          item.hunks.push(hunk)
-        }
-        brief.files.push(item)
-      }
-      briefBytes += size
+      const brief = conflictBrief({ upstream: up.name, sha, subject: row.subject, message: text(message) }, conflicts,
+        Math.min(limits.commitBrief, limits.briefs - briefBytes - (briefs.length ? 1 : 0)))
+      if (!brief) { omitted++; continue }
+      briefBytes += jsonBytes(brief) + (briefs.length ? 1 : 0)
       briefs.push(brief)
     }
     reports.push({
@@ -658,7 +686,7 @@ function analyze(config, session, { strict = false, record = false } = {}) {
   return { forkTree, tip, tipTree, applied, plan: {
     format: 'arnstack-upstream-v1', fingerprint, strict,
     fork: { path: config.fork.path, ref: config.fork.ref, head: forkTip },
-    upstreams: reports, summary, areas, commits: rows, briefs,
+    upstreams: reports, summary, areas, commits: rows, briefs, ...(omitted && { briefsOmitted: omitted }),
     resolve: 'Resolve each conflict on the applied branch and commit it with the line "(cherry picked from commit <sha>)" so the next plan marks it present.',
   } }
 }

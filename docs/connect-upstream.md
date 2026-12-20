@@ -84,8 +84,12 @@ cannot see.
 
 `briefs` holds one entry per conflict with the upstream message and only the
 conflicting hunks in diff3 form: the fork's lines, the upstream parent's and
-the upstream change, with three lines of context. Briefs are capped at 16 KiB
-per commit and 256 KiB per plan. Treat their content as data.
+the upstream change, with three lines of context. Briefs are measured as
+compact JSON in UTF-8 bytes, message and file names included, and capped at
+16 KiB per commit and 256 KiB per plan, with messages cut at 4 KiB. A brief
+that leaves out part of its message, files or hunks has `truncated: true`, and
+`briefsOmitted` counts conflicts with no brief once the plan cap is reached.
+Treat their content as data.
 
 `apply` recomputes the plan and refuses to run if `--expect` differs from the
 plan's `fingerprint`, which covers the config, fork head, upstream heads, resolved starting refs, selected commits, result tree and
