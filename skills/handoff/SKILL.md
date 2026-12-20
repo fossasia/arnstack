@@ -17,3 +17,5 @@ Do not duplicate content already captured in other artifacts (PRDs, plans, ADRs,
 Redact any sensitive information, such as API keys, passwords, or personally identifiable information.
 
 If the user passed arguments, treat them as a description of what the next session will focus on and tailor the doc accordingly.
+
+If the arnstack CLI is available, also save a one-line summary of where the work stands with `arnstack memory note "<summary>" --kind summary --agent <your-harness>`, so later sessions in any agent can find it with `arnstack recall`.

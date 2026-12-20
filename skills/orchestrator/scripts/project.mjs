@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
 import { validateRole } from './routing.mjs'
-import { learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
+import { containsSecret, learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
+import { excluded, readConfig } from './memory-store.mjs'
 
 const base = join(homedir(), '.arnstack')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -24,7 +25,7 @@ export function read(path) {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function projectPath(root) {
+export function projectPath(root) {
   // A new checkout at the same address must not inherit an old checkout's notes.
   const { dev, ino, birthtimeNs } = statSync(root, { bigint: true })
   return join(base, 'projects', hash(JSON.stringify([root, String(dev), String(ino), String(birthtimeNs)])))
@@ -230,7 +231,27 @@ function init(args) {
 const store = { base, read, update, revision }
 
 export function recall(root, state) {
-  return recallContext(root, state, store)
+  const learned = recallContext(root, state, store)
+  // Notes saved with arnstack memory note (or captured from compaction) join the brief, capped and secret-free.
+  const notes = []
+  const load = (path, scope) => {
+    try {
+      const items = read(path)?.items ?? []
+      // Automatic compaction notes are unreviewed, so briefs carry only user and agent notes (or pinned ones).
+      return items.filter(n => typeof n?.text === 'string' && !containsSecret(n.text) && (n.origin !== 'compaction' || n.pinned))
+        .map(n => ({ ...n, scope }))
+    } catch { return [] }
+  }
+  // Notes follow the memory switches: nothing while memory is paused, no project notes for excluded paths.
+  const memory = readConfig()
+  if (!memory.enabled) return learned
+  if (state?.learning !== 'off' && !excluded(root, memory)) notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
+  notes.push(...load(join(base, 'global', 'notes.json'), 'global').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
+  const picked = notes
+    .sort((a, b) => (b.pinned - a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 8)
+    .map(({ id, scope, kind, text }) => ({ id, scope, kind, text: text.slice(0, 300) }))
+  return picked.length ? { ...learned, notes: picked } : learned
 }
 
 function memory(root, dir, state, args) {

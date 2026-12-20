@@ -26,6 +26,19 @@ Restart your agent session and try `$debug Fix issue #42 and add a regression te
 
 [Using multiple projects and updating skills](https://fossasia.github.io/arnstack/quick-start/#use-multiple-projects)
 
+### Memory across projects and agents
+
+The global install also connects one private memory pool to Claude Code, Codex, Gemini CLI, Kiro and Antigravity. Each session starts with the current project's basics, its recent sessions and notes, your global preferences and the other projects you work on. Each prompt brings back relevant notes from any project. Compaction summaries are saved, so context survives `/compact`.
+
+```sh
+arnstack memory note "Payments use Stripe Checkout" --kind decision   # this project
+arnstack memory note "Prefer small focused PRs" --global               # every project
+arnstack recall "stripe webhook"                                        # search everything
+arnstack memory hooks status                                            # which agents are connected
+```
+
+Everything stays in `~/.arnstack`. Secrets and `<private>` text are removed before saving. Opt out with `--no-memory`, `ARNSTACK_MEMORY=off` or `arnstack memory hooks uninstall`. [Details](https://fossasia.github.io/arnstack/privacy/#memory-across-projects-and-agents)
+
 ## Skills
 
 | Skill | What it does |
