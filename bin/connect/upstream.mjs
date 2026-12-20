@@ -278,7 +278,7 @@ const ancestors = path => {
 // Tiny or duplicated files (empty __init__.py, license stubs) pair up by accident in large refactors,
 // so they never count as renames, and a directory moves only when most of its files moved together.
 function forkRenames(git, fromTree, toTree, tipFiles) {
-  const result = git(['diff-tree', '-r', '-z', '-M', '--raw', '--abbrev=40', fromTree, toTree], { raw: true })
+  const result = git(['diff-tree', '-r', '-z', '-M', '--raw', '--no-abbrev', fromTree, toTree], { raw: true })
   const parts = result.stdout.toString('latin1').split('\0')
   const before = listTree(git, fromTree).filter(item => item.type === 'blob')
   const copies = new Map()
