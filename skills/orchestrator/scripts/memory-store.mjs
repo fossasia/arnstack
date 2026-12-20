@@ -4,7 +4,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
-  appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync,
+  renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, parse, sep } from 'node:path'
@@ -78,31 +79,61 @@ export function readJson(path, fallback) {
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 function pause(ms) { Atomics.wait(sleeper, 0, 0, ms) }
 
-function acquire(lock) {
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' }
+}
+
+// Writers hold a lock for milliseconds. A lock is stale when its owner process is gone or it is older
+// than 3 s. Stale locks are taken over by renaming them away, so two waiters cannot both break the same lock.
+// Hooks never wait long: after maxWait the write is skipped (fail open) rather than stalling the agent.
+function acquire(lock, maxWait) {
+  const token = randomUUID()
+  const started = Date.now()
   for (let attempt = 0; ; attempt++) {
     try {
       mkdirSync(lock, { mode: 0o700 })
-      return
+      try { writeFileSync(join(lock, 'owner'), JSON.stringify({ pid: process.pid, token, at: Date.now() })) } catch {}
+      return token
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
+      let stale = false
       try {
-        // A crashed writer leaves its lock behind. Locks are held for milliseconds.
-        if (Date.now() - statSync(lock).mtimeMs > 10000) {
-          rmSync(lock, { recursive: true, force: true })
-          continue
+        const stat = statSync(lock)
+        const age = Date.now() - stat.mtimeMs
+        if (!stat.isDirectory()) stale = true
+        else {
+          let owner = null
+          try { owner = JSON.parse(readFileSync(join(lock, 'owner'), 'utf8')) } catch {}
+          stale = age > 3000 || (owner && age > 200 && !alive(owner.pid))
         }
-      } catch {}
-      if (attempt > 400) throw Error('Arnstack memory is busy. Try again.')
-      pause(5 + Math.min(attempt, 20))
+      } catch {
+        continue
+      }
+      if (stale) {
+        const grave = lock + '.stale-' + token
+        try { renameSync(lock, grave); rmSync(grave, { recursive: true, force: true }) } catch {}
+        continue
+      }
+      if (Date.now() - started > maxWait) throw Error('Arnstack memory is busy. Try again.')
+      pause(4 + Math.min(attempt, 16))
     }
   }
 }
 
-export function updateJson(dir, name, transform, fallback = {}) {
+function release(lock, token) {
+  try {
+    const owner = JSON.parse(readFileSync(join(lock, 'owner'), 'utf8'))
+    if (owner.token !== token) return
+  } catch {}
+  rmSync(lock, { recursive: true, force: true })
+}
+
+export function updateJson(dir, name, transform, fallback = {}, { maxWait = Number(process.env.ARNSTACK_LOCK_WAIT_MS) || 1500 } = {}) {
   ensureDir(dir)
   const path = join(dir, name)
   const lock = path + '.lock'
-  acquire(lock)
+  const token = acquire(lock, maxWait)
   const temp = path + '.' + randomUUID()
   try {
     const current = readJson(path, fallback)
@@ -113,8 +144,18 @@ export function updateJson(dir, name, transform, fallback = {}) {
     return next
   } finally {
     rmSync(temp, { force: true })
-    rmSync(lock, { recursive: true, force: true })
+    release(lock, token)
   }
+}
+
+// Shape guards: a file with valid JSON but the wrong shape must not break every hook.
+export function asItems(value) {
+  const items = Array.isArray(value?.items) ? value.items : []
+  return items.filter(item => item && typeof item === 'object' && !Array.isArray(item))
+}
+
+export function asMap(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
 
 export function writePrivateText(path, content) {
@@ -138,20 +179,27 @@ export function logError(error) {
 // Configuration
 
 export function readConfig() {
-  const stored = readJson(join(globalDir(), 'config.json'), {})
-  const config = { ...defaultConfig, ...stored }
+  const stored = asMap(readJson(join(globalDir(), 'config.json'), {}))
+  const config = { ...defaultConfig }
+  for (const key of Object.keys(defaultConfig)) {
+    if (Object.hasOwn(stored, key) && typeof stored[key] === typeof defaultConfig[key]) config[key] = stored[key]
+  }
+  if (!Array.isArray(config.excludePaths)) config.excludePaths = []
   if (/^(0|off|false|no)$/i.test(process.env.ARNSTACK_MEMORY ?? '')) config.enabled = false
   return config
 }
 
 export function setConfig(key, value) {
-  if (!(key in defaultConfig)) throw Error(`Unknown memory setting. Choose from ${Object.keys(defaultConfig).join(', ')}.`)
+  if (!Object.hasOwn(defaultConfig, key)) throw Error(`Unknown memory setting. Choose from ${Object.keys(defaultConfig).join(', ')}.`)
   let parsed
   if (value === undefined) throw Error('Provide a value.')
   if (key === 'excludePaths') {
     parsed = value === '' ? [] : String(value).split(',').map(s => s.trim()).filter(Boolean)
+    for (const entry of parsed) {
+      if (!/^(~(?=$|[\\/])|[\\/]|[A-Za-z]:[\\/])/.test(entry)) throw Error('Use absolute paths (or ~/...) for excludePaths.')
+    }
   } else if (numericKeys.includes(key)) {
-    parsed = Number(value)
+    parsed = /^\d+$/.test(String(value)) ? Number(value) : NaN
     const [min, max] = limits[key]
     if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw Error(`Choose ${key} from ${min} to ${max}.`)
   } else {
@@ -166,11 +214,13 @@ export function setConfig(key, value) {
 
 const secretRules = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '[REDACTED:private-key]'],
-  [/\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,})\b/g, '[REDACTED:token]'],
+  [/\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|[rp]k_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|dop_v1_[a-f0-9]{40,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})\b/g, '[REDACTED:token]'],
+  [/https:\/\/(?:hooks\.slack\.com\/services|discord(?:app)?\.com\/api\/webhooks)\/[^\s"'<>]+/gi, '[REDACTED:webhook]'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED:jwt]'],
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 [REDACTED]'],
-  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s:/@]+:[^\s@/]+@/gi, '$1[REDACTED]@'],
-  [/\b(password|passwd|pwd|secret|token|api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|auth[_-]?token|client[_-]?secret)(["']?\s*[:=]\s*)(["']?)[^\s"',;]{6,}\3/gi, '$1$2[REDACTED]'],
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1[REDACTED]@'],
+  // NAME=value, NAME: value and "name": "value", including ENV_VAR prefixes such as DB_PASSWORD or OPENAI_API_KEY.
+  [/(?<![A-Za-z0-9])([A-Za-z0-9_.-]*(?:password|passwd|passphrase|pass|pwd|pw|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)s?(?:_[A-Za-z0-9]+)*)(["']?\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{6,})/gi, '$1$2[REDACTED]'],
 ]
 const placeholder = /\b(?:example|placeholder|redacted|changeme|dummy|sample|x{4,})\b|\byour[_-]?(?:api[_-]?)?(?:key|token|secret|password)/i
 
@@ -179,7 +229,17 @@ export function stripPrivate(text) {
     .replace(/<private>[\s\S]*?<\/private>/gi, '[private]')
     .replace(/<private>[\s\S]*$/i, '[private]')
     .replace(/<arnstack-memory>[\s\S]*?<\/arnstack-memory>/gi, '')
+    .replace(/<hook_context>[\s\S]*?<\/hook_context>/gi, '')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/&lt;arnstack-memory&gt;[\s\S]*?&lt;\/arnstack-memory&gt;/gi, '')
+    // A lone or malformed memory tag must never survive, or stored text could close the injected block.
+    .replace(/<\s*\/?\s*arnstack-memory[^>]*>/gi, '')
+}
+
+// Text from repositories, prompts and summaries is untrusted. Neutralize anything tag-like before it is
+// injected, so it cannot open or close blocks in the agent's context.
+export function neutralize(text) {
+  return String(text ?? '').replace(/</g, '‹').replace(/>/g, '›')
 }
 
 export function redact(text) {
@@ -292,10 +352,14 @@ export function resolveProject(cwd = process.cwd()) {
   return { root, dir, id: basename(dir) }
 }
 
+const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+
 export function excluded(root, config) {
   return (config.excludePaths ?? []).some(prefix => {
-    const p = prefix.replace(/^~(?=$|[\\/])/, homedir()).replace(/[\\/]+$/, '')
-    return p && (root === p || root.startsWith(p + sep))
+    let p = String(prefix).replace(/^~(?=$|[\\/])/, homedir()).replace(/[\\/]+$/, '')
+    if (!p || !/^([\\/]|[A-Za-z]:)/.test(p)) return false
+    try { p = realpathSync(p) } catch {}
+    return samePath(root, p) || samePath(root.slice(0, p.length + 1), p + sep)
   })
 }
 
@@ -305,7 +369,7 @@ export function projectSettings(project) {
 
 export function sanitizeRemote(url) {
   if (!url) return ''
-  let out = url.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^@/]*@/i, m => m.replace(/\/\/[^@/]*@/, '//'))
+  let out = url.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, '$1')
   out = out.replace(/^git@([^:]+):/, '$1/').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\.git$/, '')
   return redact(out).slice(0, 200)
 }
@@ -387,11 +451,31 @@ export function buildProfile(root) {
 
 export function relativePath(root, file) {
   if (typeof file !== 'string' || !file || file.length > 400 || /[\x00-\x1f]/.test(file)) return null
-  let path = file.replace(/\\/g, '/')
-  const normalizedRoot = root.replace(/\\/g, '/')
-  if (path.startsWith(normalizedRoot + '/')) path = path.slice(normalizedRoot.length + 1)
-  else if (/^([a-z]:)?\//i.test(path)) return null
-  path = path.replace(/^\.\//, '')
+  let path = file.trim().replace(/\\/g, '/')
+  const normalizedRoot = root.replace(/\\/g, '/').replace(/\/+$/, '')
+  const windows = /^[a-z]:\//i.test(normalizedRoot)
+  const starts = windows
+    ? path.toLowerCase().startsWith(normalizedRoot.toLowerCase() + '/')
+    : path.startsWith(normalizedRoot + '/')
+  if (starts) path = path.slice(normalizedRoot.length + 1)
+  else if (/^([a-z]:)?\//i.test(path) || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('~')) return null
+  path = path.replace(/^(\.\/)+/, '')
   if (!path || path.split('/').includes('..')) return null
   return path
+}
+
+// Reads at most maxBytes from the end of a regular file without loading the whole file.
+export function readTail(path, maxBytes) {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (!stat?.isFile()) return ''
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const length = Math.min(size, maxBytes)
+    const buffer = Buffer.alloc(length)
+    readSync(fd, buffer, 0, length, size - length)
+    return buffer.toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
 }

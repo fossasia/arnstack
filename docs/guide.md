@@ -674,12 +674,19 @@ A global install also gives your agents one shared memory on this laptop. It cov
 | Agent | When memory is loaded | What is captured |
 |---|---|---|
 | Claude Code | Session start (not resume), after compaction, relevant matches on each prompt | Prompts, last reply, files touched, compaction summary and its durable bullets |
-| Codex | Session start, after compaction, each prompt | Prompts, last reply, files touched, compaction events |
-| Gemini CLI | Session start, each prompt (`BeforeAgent`) | Prompts, last reply |
+| Codex | Session start, after compaction, each prompt | Prompts, last reply, files touched, compaction summary read from the session transcript |
+| Gemini CLI | Session start, each prompt (`BeforeAgent`), in trusted folders only | Prompts, last reply |
 | Kiro | Session start, each prompt, a global steering file | Prompts, last reply, compaction summary |
 | Antigravity and others | Rules block that runs `arnstack memory context` | Notes you or the agent save |
 
-**Compaction.** Claude Code's `PreCompact` hook asks the model to end its summary with a `## Durable memory` list. `PostCompact` stores the summary as the session digest and saves each bullet as a project note. The next `SessionStart` with source `compact` injects memory again. Codex and Kiro capture their compaction events the same way. Arnstack also compacts its own store: once a day it merges near-duplicate notes, folds sessions beyond the per-project limit into a rollup of top terms, files and highlights, and marks projects whose folders are gone.
+**Compaction.** Auto and manual compaction work the same way.
+- **Claude Code:** `PreCompact` adds instructions to the compaction prompt asking the model to end its summary with a `## Durable memory` list. Claude then starts the fresh context (`SessionStart` with source `compact`, which injects memory again) and sends `PostCompact` with the summary. Arnstack stores the summary as the session digest, without the `<summary>` and `<analysis>` wrappers, and saves each bullet as a project note. Those new notes are shown once, with the next prompt.
+- **Codex:** has no way to steer its summary from a hook, and its `PostCompact` carries no summary text, so Arnstack reads the summary from the last `compacted` entry in the session transcript.
+- **Kiro:** sends the summary, or a path to it, in `PostCompact`.
+- **Gemini CLI:** has no post-compression event, so it keeps receiving memory through its prompt hook.
+- **Edge cases:** compactions are counted once per event. A near-empty summary never replaces an earlier one. Subagents are skipped. Bullets from sessions outside a project stay in that session's digest.
+
+Arnstack also compacts its own store once a day, in a detached background process started at session end, so the hook returns at once. It merges near-duplicate notes, folds sessions beyond the per-project limit into a rollup of top terms, files and highlights, and marks projects whose folders are gone.
 
 **Token use.** Session start injects an index capped at 6,000 characters (2,900 for Kiro, which moves longer hook output to a file). Prompt hooks add at most 4 matches within 1,500 characters, and only when two or more query terms match. Memory already shown in the session is never repeated. Search for details with `arnstack recall`.
 
@@ -696,7 +703,7 @@ A global install also gives your agents one shared memory on this laptop. It cov
 | `arnstack memory wipe --project\|--global\|--all --yes` | Delete memory pools. Settings and learning state stay. |
 | `arnstack memory hooks install\|uninstall\|status [--agent name]` | Manage agent hooks. Uninstall restores other hooks and removes the runtime copy. |
 
-**What is never stored.** Prompts are cut to 280 characters, and replies to 400 characters. Before anything is saved, Arnstack removes text inside `<private>…</private>`, removes its own injected blocks and redacts tokens, keys, passwords, JWTs and credentials in URLs. Transcripts contain only file paths. Subagent turns are skipped, and so are projects with `--learning off` and paths in `excludePaths`. Set `ARNSTACK_MEMORY=off` or `memory config enabled false` to pause everything. Hooks fail open: errors go to `~/.arnstack/global/hook-errors.log` and the agent continues.
+**What is never stored.** Prompts are cut to 280 characters, and replies to 400 characters. Before anything is saved, Arnstack removes text inside `<private>…</private>`, removes its own injected blocks and redacts tokens, keys, passwords, JWTs and credentials in URLs. Transcripts contain only file paths. Subagent turns are skipped, and so are projects with `--learning off` and paths in `excludePaths`. Those projects also disappear from every other project's context and from `recall`. Stored text is shown with its angle brackets replaced, so a repository name or a note cannot close the memory block or pose as instructions. Set `ARNSTACK_MEMORY=off` or `memory config enabled false` to pause everything. Hooks fail open: errors go to `~/.arnstack/global/hook-errors.log` and the agent continues. If another session holds a file lock, a hook waits at most about 1.5 seconds, still injects memory and skips its own write.
 
 ## Troubleshooting
 

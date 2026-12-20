@@ -236,11 +236,13 @@ export function recall(root, state) {
   const load = (path, scope) => {
     try {
       const items = read(path)?.items ?? []
-      return items.filter(n => n?.text && !containsSecret(n.text)).map(n => ({ ...n, scope }))
+      // Automatic compaction notes are unreviewed, so briefs carry only user and agent notes (or pinned ones).
+      return items.filter(n => typeof n?.text === 'string' && !containsSecret(n.text) && (n.origin !== 'compaction' || n.pinned))
+        .map(n => ({ ...n, scope }))
     } catch { return [] }
   }
-  if (state?.learning !== 'off') notes.push(...load(join(projectPath(root), 'notes.json'), 'project'))
-  notes.push(...load(join(base, 'global', 'notes.json'), 'global'))
+  if (state?.learning !== 'off') notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
+  notes.push(...load(join(base, 'global', 'notes.json'), 'global').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
   const picked = notes
     .sort((a, b) => (b.pinned - a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, 8)
