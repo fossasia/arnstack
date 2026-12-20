@@ -6,17 +6,37 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { revision } from './project.mjs'
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const isGit = root => existsSync(join(root, '.git'))
 // Paths are data. Never let a file name act as pathspec magic.
 const env = { ...process.env, GIT_LITERAL_PATHSPECS: '1' }
+for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
 const git = (root, args) => execFileSync('git', args, {
   cwd: root, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
 })
 const split = text => text.split('\0').filter(Boolean)
-const chunks = (list, size = 200) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size))
+function revision(root) {
+  if (!isGit(root)) return null
+  try { return git(root, ['rev-parse', '--verify', 'HEAD']).trim() } catch { return null }
+}
+
+// Leave room for the executable, flags and Windows argument quoting.
+function* chunks(paths) {
+  let batch = []
+  let bytes = 0
+  for (const path of paths) {
+    const cost = Buffer.byteLength(path) + 3
+    if (batch.length && bytes + cost > 24000) {
+      yield batch
+      batch = []
+      bytes = 0
+    }
+    batch.push(path)
+    bytes += cost
+  }
+  if (batch.length) yield batch
+}
 
 function dirtyPaths(root, head) {
   const paths = split(git(root, ['ls-files', '-z', '--others', '--exclude-standard']))
@@ -79,19 +99,36 @@ function working(root, paths, track) {
       files[path] = '160000:' + (head ?? 'unknown') + dirty
     }
     else if (!info.isFile()) files[path] = 'other:' + info.mode
-    else hashable.push([path, normal(info.mode & 0o100 ? '100755' : '100644', track)])
+    else {
+      files[path] = normal(info.mode & 0o100 ? '100755' : '100644', track)
+      hashable.push(path)
+    }
   }
   // Paths go as arguments, never on stdin, so quotes and newlines in names stay literal.
-  for (const batch of chunks(hashable)) {
-    const ids = git(root, ['hash-object', '--no-filters', '--', ...batch.map(([path]) => path)]).trim().split('\n')
-    batch.forEach(([path, mode], i) => { files[path] = mode + ':' + ids[i] })
+  const hash = batch => {
+    let ids
+    try {
+      ids = git(root, ['hash-object', '--no-filters', '--', ...batch]).trim().split('\n')
+    } catch (error) {
+      // A concurrent test may have removed a report between lstat and hashing.
+      const remaining = batch.filter(path => {
+        if (lstatSync(join(root, path), { throwIfNoEntry: false })) return true
+        files[path] = null
+        return false
+      })
+      if (remaining.length === batch.length) throw error
+      if (remaining.length) hash(remaining)
+      return
+    }
+    batch.forEach((path, i) => { files[path] += ':' + ids[i] })
   }
+  for (const batch of chunks(hashable)) hash(batch)
   return files
 }
 
 function committed(root, tree, paths, track) {
   const found = Object.fromEntries(paths.map(path => [path, null]))
-  for (const batch of chunks(paths, 500)) {
+  for (const batch of chunks(paths)) {
     for (const row of split(git(root, ['ls-tree', '-z', '--full-tree', tree, '--', ...batch]))) {
       const tab = row.indexOf('\t')
       const [mode, , id] = row.slice(0, tab).split(' ')

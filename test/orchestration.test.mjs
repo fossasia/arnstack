@@ -171,3 +171,16 @@ test('uncommitted submodule edits invalidate checks even at the same revision', 
   write('lib/app.js', 'base\n')
   assert.deepEqual(changedPaths(cwd, clean, snapshot(cwd)), [])
 })
+
+test('a stale retry preserves the last defect in the brief', t => {
+  const { call, pass, write } = repo(t)
+  call('run brief.md')
+  call('flow plan', spec)
+  for (const [id, handle] of [['plan-review', 'p'], ['api', 'a'], ['ui', 'b']]) pass(id, handle)
+  call('flow start review r1')
+  call('flow reject review 1 defect')
+  call('flow start review r2')
+  write('junit.xml', 'output')
+  call('flow reject review 2 stale')
+  assert.equal(JSON.parse(call('flow brief review')).item.lastRejection, 'defect')
+})

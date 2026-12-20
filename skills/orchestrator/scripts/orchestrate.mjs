@@ -267,7 +267,10 @@ function change(run, root, args, options) {
     }
   } else if (['running', 'reported'].includes(item.status) && action === 'reject') {
     // A check that saw a different checkout says nothing about the work. Repeat it without spending a retry.
-    stale = !!item.snapshot && changedPaths(root, item.snapshot, snapshot(root)).length > 0
+    if (item.snapshot) {
+      try { stale = changedPaths(root, item.snapshot, snapshot(root)).length > 0 }
+      catch { stale = true } // A failed comparison cannot certify a result. Still allow rejection.
+    }
     // Three stale runs in a row mean something keeps changing the checkout during the check. Stop and report.
     if (stale) item.staleRejects = (item.staleRejects ?? 0) + 1
     else {
@@ -406,7 +409,7 @@ export function orchestrate([command, ...argv]) {
       attempt: item.attempt, handle: item.handle, resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
     checkFresh(current, root)
     const { history, snapshot: checkout, ...brief } = item
-    if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject')?.note
+    if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject' && entry.failure !== 'stale')?.note
     const owner = current.items.find(i => i.id === item.lead)
     if (owner) brief.scope = owner.delegation ?? owner.evidence
     const phase = current.phases?.find(p => p.id === item.phase)
