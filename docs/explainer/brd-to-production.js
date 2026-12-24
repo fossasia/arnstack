@@ -4,7 +4,7 @@ Explainer.start({
   title: 'From a requirements document to <em>a pull request</em>',
   lede: 'Arnstack reads a business requirements document, splits a big one into phases, hands each task to a helper with one job, checks the evidence, and delivers each phase as its own pull request.',
   svgTitle: 'How Arnstack takes a requirements document to a pull request',
-  svgDesc: 'A line diagram. A requirements document goes to the orchestrator, which picks the lightest path, writes a task list and splits it into phases. A fresh plan reviewer checks the plan. Sub-agents build the current phase, two at a time, and the orchestrator verifies each report. The pieces are integrated, then a fresh review session and a different fresh test session check the result. The phase becomes a pull request that is watched until it is ready, a person merges it, the phase is recorded as shipped and the next phase starts. A stricter security review, deploying, monitoring and cheaper models are planned and not built yet.',
+  svgDesc: 'A line diagram. A requirements document goes to the orchestrator, which picks the lightest path, writes a task list and splits it into phases. A fresh plan reviewer checks the plan. Sub-agents build the current phase, two at a time, and the orchestrator verifies each report. The pieces are integrated, then a fresh review session and a different fresh test session check the result. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask. The phase becomes a pull request that is watched until it is ready, a person merges it, the phase is recorded as shipped and the next phase starts. Deploying, monitoring and cheaper models are planned and not built yet.',
   viewBox: [760, 740],
   scenes: [
     ['You hand over the requirements', 'A BRD (business requirements document) says what to build. Arnstack reads it once and treats it as a list of requirements, never as permission to do risky things. The orchestrator plans, assigns and checks. It never edits code.', 8],
@@ -13,14 +13,14 @@ Explainer.start({
     ['A fresh session checks the plan', 'Before any code is written, a separate plan reviewer that did not write the plan looks for flaws and tasks that collide. It only reports. If it says no, the orchestrator revises the plan first.', 9],
     ['Sub-agents build the current phase', 'Each sub-agent gets one task, in one mode: build, debug or design. How many run at once depends on the effort setting: 1, 2 or 4. Later phases wait until this one ships.', 10],
     ['Check every report, never just trust it', 'A report is a claim. The orchestrator compares the evidence with the original condition on the real change, then accepts it or sends it back. Three failed attempts on one item and it is marked rejected.', 10],
-    ['Put it together, then review and test it fresh', 'The pieces are joined into one change. One fresh session reviews it and a different fresh session tests it. Neither wrote any of it. If the code changes afterwards, the old checks no longer count.', 11],
+    ['Put it together, then review and test it fresh', 'Fresh sessions review and test the integrated change. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask. A code change invalidates the old checks.', 11],
     ['Deliver one pull request per phase', 'Only when you ask for it. The pull request says which epic it is part of and which phase issue it closes. Arnstack watches the automatic checks and review comments. With full-stop it stops at ready to merge and you merge.', 11],
     ['Record the phase, start the next', 'After the merge the phase is marked shipped, the epic is updated and the next phase starts from the updated main branch. The same loop runs again until the last phase ships.', 9],
-    ['Planned, not built yet', 'Today the flow ends at the pull request. A stricter security review, deploying, watching production, an alert that becomes an issue and cheaper models per mode are ideas. Nothing here runs automatically.', 8],
+    ['Planned, not built yet', 'Today the flow ends at the pull request. Deploying, watching production, an alert that becomes an issue and cheaper models per mode are ideas. Nothing here runs automatically.', 8],
   ],
   chain: [{ t: 'BRD' }, { t: 'Lightest path' }, { t: 'Plan' }, { t: 'Plan review' }, { t: 'Build' }, { t: 'Verify' }, { t: 'Review & test' }, { t: 'Pull request' }, { t: 'Ship' }, { t: 'Next phase', loop: true }],
   chainUpTo: [1, 2, 3, 4, 5, 6, 7, 8, 10, 10],
-  noscript: 'This explainer needs JavaScript to animate. In short: a requirements document goes to an orchestrator that plans in phases, has the plan checked, assigns one task per sub-agent, verifies each report, has the result reviewed and tested by fresh sessions, opens one pull request per phase and records each phase after it merges.',
+  noscript: 'This explainer needs JavaScript to animate. In short: a requirements document goes to an orchestrator that plans in phases, has the plan checked, assigns one task per sub-agent, verifies each report, has the result reviewed and tested by fresh sessions, opens one pull request per phase and records each phase after it merges. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask.',
   build(a) {
     const { at, S, INF, L, line, pk, node, st, pop, text, chain, fns, clamp } = a;
 
@@ -33,7 +33,7 @@ Explainer.start({
       fan: x => `M380 204C380 244 ${x} 240 ${x} 276`,
       up: x => `M${x} 300C${x} 340 380 330 380 372`,
       integ: 'M380 424C380 456 340 450 340 482',
-      toRev: 'M314 508H176', toTest: 'M366 508H504', toSec: 'M556 508H664',
+      toRev: 'M314 508H176', toTest: 'M366 508H504',
       rpr: 'M150 534V614', tpr: 'M530 534V596H150V614',
       pw: 'M176 640H304', wg: 'M356 640H480', gs: 'M540 640H664',
       loop: 'M716 640H744V70H718',
@@ -131,14 +131,13 @@ Explainer.start({
     node('int', 340, 508, { icon: 'merge', T: at(6, .2), hot: [6], label: 'Integration', sub: 'joins the pieces', ly: 50 });
     node('rev', 150, 508, { icon: 'eye', T: at(6, 1.4), hot: [6, 7], label: 'Review', sub: 'fresh session', ly: -56 });
     node('tst', 530, 508, { icon: 'test', T: at(6, 1.8), hot: [6, 7], label: 'Test', sub: 'another session', ly: -56 });
-    node('sec', 690, 508, { icon: 'seal', T: at(6, 8.0), hot: [6, 9], label: 'Security', sub: 'planned', ly: -56, planned: true });
     line(P.integ, at(6, .1), .8e3, [6, 7]); line(P.toRev, at(6, 1.3), .7e3, [6, 7]); line(P.toTest, at(6, 1.7), .7e3, [6, 7]);
-    line(P.toSec, at(6, 8.0), .6e3, [6, 9], 'plan');
     pk(P.integ, at(6, .9), 1.0e3, 'ok', 'card'); st('int', at(6, 1.8), at(6, 2.6), 'on'); st('int', at(6, 2.6), INF, 'ok');
     pk(P.toRev, at(6, 2.4), .9e3, '', 'card'); pk(P.toTest, at(6, 2.6), .9e3, '', 'card');
     st('rev', at(6, 3.3), at(6, 5.0), 'on'); st('tst', at(6, 3.5), at(6, 7.4), 'on');
     // Review finds a gap. The affected item is reopened, fixed and checked again.
     st('rev', at(6, 5.0), at(6, 7.0), 'warn');
+    pop('Could a retry charge the customer twice?', 380, 690, at(6, 1.6), at(6, 4.9), '', 'middle');
     pop('Review finds a gap. The item is reopened', 380, 690, at(6, 5.0), at(6, 7.2), 'warn', 'middle');
     pk(P.toRev, at(6, 5.2), .9e3, 'warn', 'card', true);
     pk(P.integ, at(6, 6.1), 1.0e3, 'warn', 'card', true);
@@ -186,6 +185,5 @@ Explainer.start({
     });
     line(P.d1, at(9, 1.2), .6e3, [9], 'plan', { flow: false }); line(P.d2, at(9, 1.6), .6e3, [9], 'plan', { flow: false });
     pop('Not part of Arnstack today', 734, 596, at(9, 1.0), S[9] + 8e3, 'warn', 'end');
-    pop('Security: a stricter second review', 734, 560, at(9, 2.4), S[9] + 8e3, 'warn', 'end');
   },
 });

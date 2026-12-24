@@ -103,9 +103,9 @@ A new skill that turns a production alert or error log into an issue and routes 
 
 ## 8. Proposal C: security review mode
 
-For risky changes (payments, rewards, sign-in), a stricter use of the review checklist's security items, not a new agent.
+**Status.** Available through [`review`](../../skills/review/SKILL.md). The reviewer applies the [first-pass security checks](../../skills/review/references/checklist.md) in depth when a change affects payments, rewards or sign-in, or when the user requests a security review. Trace actual behaviour through shared code. A mention in a filename or comment alone leaves the ordinary review in place.
 
-**Correction to the brief:** [skills/review/references/checklist.md](skills/review/references/checklist.md) has no section named "security". The security checks sit in the first bullet of "Pass one: correctness and data safety" (line 11: permissions, tenant boundaries, consent, untrusted model and tool output, validation before writes). The proposal is a review brief that applies that bullet at full depth to the listed change types. A dedicated checklist section can follow if the bullet proves too thin.
+The same read-only reviewer follows untrusted input, including model and tool output, through permissions, tenant boundaries, consent and validation before writes. For example, can a retry grant a reward twice? Report the evidence and any gaps alongside the usual findings. This requires no extra agent, stage or CLI flag. See [How review works](../guide.md#how-review-works).
 
 ## 9. Explainer animation fixes
 
@@ -127,7 +127,7 @@ Changes to match arnstack:
 - Replace `$reviewer` with "review".
 - Move the scene 8 caption off the loop line.
 
-**Status: done.** `explainer/brd-to-production.html` was rewritten on a shared engine (`explainer/engine.js`) to show only what arnstack does today. A team lead appears only when an area needs one. Review and test are fresh sessions. The production loop, security review, deploy and cheaper models are drawn as planned. `issue-triage.html` uses the same engine, and the old `optimal-brd-to-production.html` redirects to the new page. The README shows both as GIFs recorded by `site/record.mjs`.
+**Status: done.** `explainer/brd-to-production.html` was rewritten on a shared engine (`explainer/engine.js`) to show only what arnstack does today. A team lead appears only when an area needs one. Review and test are fresh sessions. Security checks appear within review. The production loop, deploy and cheaper models are drawn as planned. `issue-triage.html` uses the same engine, and the old `optimal-brd-to-production.html` redirects to the new page. The README shows both as GIFs recorded by `site/record.mjs`.
 
 ## 10. Next steps
 

@@ -94,8 +94,12 @@ test('managed briefs cover existing consumers, side effects and UI consistency',
   call('flow plan', spec)
   const condition = id => JSON.parse(call('flow brief ' + id)).item.condition
   assert.match(condition('plan-review'), /existing workflows.*UI patterns/)
-  assert.match(condition('review'), /side effects.*existing consumers.*component reuse.*interaction patterns/)
-  assert.match(condition('test'), /existing workflows.*side effects.*rendered states/)
+  const review = condition('review')
+  assert.match(review, /side effects.*existing consumers.*component reuse.*interaction patterns/)
+  assert.match(review, /explicitly requested.*directly or indirectly affects payments, rewards or sign-in.*security checks.*evidence and gaps/)
+  const exercise = condition('test')
+  assert.match(exercise, /existing workflows.*side effects.*rendered states/)
+  assert.doesNotMatch(exercise, /security checks/)
 })
 
 test('budget, retry limit, dependency validation and stale attempts', t => {

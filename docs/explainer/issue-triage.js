@@ -1,10 +1,9 @@
-/* Scenes for "From problem report to pull request". Matches skills/orchestrator, skills/debug and skills/file-pr.
- * Dashed orange marks something planned and not built yet. */
+/* Scenes for "From problem report to pull request". Matches skills/orchestrator, skills/debug and skills/file-pr. */
 Explainer.start({
   title: 'From a problem report to <em>a pull request</em>',
   lede: 'One small bug stays in one session. Several issues go to the orchestrator, which groups them, has the plan checked, gives each group one helper, verifies the evidence and asks fresh sessions to review and test the fix.',
   svgTitle: 'How Arnstack handles one issue or several',
-  svgDesc: 'A line diagram. Three issues arrive. If there is one small bug, a single session finds it, locks it with a failing test, fixes it and proves it, then opens a pull request. If there are several issues, the orchestrator groups them, a fresh plan reviewer checks the plan, one sub-agent fixes each group, the orchestrator verifies each report, a fresh review session and a different fresh test session check the result, and a pull request is opened and watched until it is ready for a person to merge. A stricter security review is planned and not built yet.',
+  svgDesc: 'A line diagram. Three issues arrive. If there is one small bug, a single session finds it, locks it with a failing test, fixes it and proves it, then opens a pull request. If there are several issues, the orchestrator groups them, a fresh plan reviewer checks the plan, one sub-agent fixes each group, the orchestrator verifies each report, a fresh review session and a different fresh test session check the result. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask. A pull request is opened and watched until it is ready for a person to merge.',
   viewBox: [760, 780],
   scenes: [
     ['A problem report arrives', 'Someone finds something broken and writes it down. Each written report is called an issue. Here are three.', 8],
@@ -14,12 +13,12 @@ Explainer.start({
     ['A fresh pair of eyes checks the plan', 'Before any fixing starts, a separate plan reviewer looks at the task list. It only reports. If it says no, the orchestrator revises the plan first. A single-item job skips this step.', 10],
     ['One helper per group fixes it', 'Each sub-agent gets one task in one mode. For bugs that mode is debug: reproduce, isolate, write the failing test first, then make the smallest fix. The effort setting caps how many run at once: economy 1, balanced 2, thorough 4.', 10],
     ['Prove it, then accept or send back', 'A report is a claim, not proof. The orchestrator compares the evidence with the original condition on the combined change. Three failed checks and the item is reported as rejected. Other work stays open.', 10],
-    ['Fresh sessions look again', 'The helper that wrote the fix never reviews or tests it. A new review session reports findings only. A different new session tests the behaviour and edits no source. Neither is a standing team.', 10],
+    ['Fresh sessions look again', 'A fresh reviewer reports findings without editing. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask. A different fresh session tests the fix.', 10],
     ['A pull request, ready for you', 'The flow ends at a pull request. Nothing is deployed, and nothing is merged unless you asked. full-stop stops at ready to merge. full-send also gets an outside review and merges. Not built yet: production alerts that become issues, deploy and monitor, and a cheaper model per mode.', 11],
   ],
   chain: [{ t: 'Report' }, { t: 'How many?' }, { t: 'Lone bug', loop: true }, { t: 'Group' }, { t: 'Plan check' }, { t: 'Fix' }, { t: 'Verify' }, { t: 'Fresh checks' }, { t: 'Pull request' }],
   chainUpTo: [1, 2, 3, 4, 5, 6, 7, 8, 9],
-  noscript: 'This explainer needs JavaScript to animate. In short: one small bug stays in one session that finds it, tests it, fixes it, proves it and opens a pull request. Several issues go to an orchestrator that groups them, has the plan checked, assigns one sub-agent per group, verifies each report and asks fresh review and test sessions to check the result before a pull request is opened for a person to merge.',
+  noscript: 'This explainer needs JavaScript to animate. In short: one small bug stays in one session that finds it, tests it, fixes it, proves it and opens a pull request. Several issues go to an orchestrator that groups them, has the plan checked, assigns one sub-agent per group, verifies each report and asks fresh review and test sessions to check the result before a pull request is opened for a person to merge. The reviewer runs deeper security checks when changes affect payments, rewards or sign-in, or when you ask.',
   build(a) {
     const { at, S, INF, L, line, pk, node, st, pop, text, fns } = a;
     const P = {
@@ -30,7 +29,7 @@ Explainer.start({
       led: 'M514 330H406', toRev: 'M354 330H176', revise: 'M170 352C200 385 335 385 366 352',
       ga: 'M610 356C610 390 260 380 260 418', gb: 'M610 356C610 390 500 380 500 418',
       upA: 'M260 442C260 480 380 470 380 494', upB: 'M500 442C500 480 380 470 380 494',
-      rv: 'M305 520C230 520 150 540 150 584', tv: 'M455 520C530 520 610 540 610 584', sv: 'M380 546V584',
+      rv: 'M305 520C230 520 150 540 150 584', tv: 'M455 520C530 520 610 540 610 584',
       r2pr: 'M150 636V674', t2pr: 'M610 636V660H150V674',
       pw: 'M176 700H354', wg: 'M406 700H580',
     };
@@ -118,13 +117,12 @@ Explainer.start({
     /* ---------- scene 7: fresh sessions ---------- */
     node('rv', 150, 610, { icon: 'eye', T: at(7, .3), hot: [7, 8], label: 'Review', sub: 'fresh session', side: 'l', sx: 40 });
     node('tt', 610, 610, { icon: 'test', T: at(7, .7), hot: [7, 8], label: 'Test', sub: 'new session', side: 'r', sx: 40 });
-    node('sec', 380, 610, { icon: 'seal', T: at(7, 5.6), hot: [7, 8], label: 'Security', sub: 'planned', side: 'r', sx: 40, planned: true });
-    line(P.rv, at(7, .3), .8e3, [7, 8]); line(P.tv, at(7, .6), .8e3, [7, 8]); line(P.sv, at(7, 5.6), .6e3, [7, 8], 'plan', { flow: false });
+    line(P.rv, at(7, .3), .8e3, [7, 8]); line(P.tv, at(7, .6), .8e3, [7, 8]);
     pk(P.rv, at(7, 1.2), 1.0e3, '', 'card'); pk(P.tv, at(7, 1.4), 1.0e3, '', 'card');
     st('rv', at(7, 2.4), at(7, 4.8), 'on'); st('tt', at(7, 2.6), at(7, 4.8), 'on');
     st('rv', at(7, 4.8), INF, 'ok'); st('tt', at(7, 4.8), INF, 'ok');
     pop('Review: reports only, edits nothing', 380, 660, at(7, 2.8), at(7, 5.4), '', 'middle');
-    pop('Planned: a stricter security review', 380, 660, at(7, 5.8), S[8], 'warn', 'middle');
+    pop('Could a retry grant the reward twice?', 380, 660, at(7, 5.8), S[8], '', 'middle');
 
     /* ---------- scene 8: pull request ---------- */
     node('watch', 380, 700, { icon: 'eye', T: at(8, 2.4), hot: [8], label: 'Watch it', sub: 'checks and comments' });
