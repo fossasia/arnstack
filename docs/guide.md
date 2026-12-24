@@ -328,6 +328,10 @@ The [assignment guide](../skills/orchestrator/references/assignment.md) adapts K
 
 The [two-pass checklist](../skills/review/references/checklist.md) adapts gstack for read-only review. First trace permissions, data changes, races, retries and approval checks. Then examine regressions, performance, UI behavior, test quality and packaging where relevant. Every review checks **what should still work**. Follow changed code into existing callers and check for side effects such as extra writes, duplicate notifications or stale data. A reviewer reports the affected paths and evidence gaps. In managed runs the tester exercises those paths and the parent checks the results before accepting.
 
+**Security review** goes deeper when a change affects payments, rewards or sign-in, including through shared code. For example, a retry change could charge a customer twice or grant the same reward twice. A wording change that only mentions payments gets the usual checks.
+
+You can also ask for deeper checks on any change. Try `$review Do a security review of the export endpoint. Check who can download another team's data.` The same reviewer traces permissions, consent and validation from input to the affected action and reports evidence and gaps. Direct and managed reviews need no extra agent or CLI flag.
+
 **For UI changes**, compare the affected screen with the closest existing example. Reuse shared components, design tokens and interaction patterns wherever they fit. If a new pattern is necessary, explain why and check other consumers of shared styles and controls. Source inspection can establish reuse. Visual claims require rendered evidence.
 
 For example, a new export retry should use the dashboard’s existing error and retry controls, preserve keyboard focus and produce a single download. Verify that unfiltered exports still work and that other screens using the same control retain their behavior.

@@ -13,6 +13,17 @@ Review the merge-base diff from the caller, including its selected uncommitted a
 - Verify migrations, defaults, empty values, backwards compatibility and rollback. Trace every reader of a new enum value. Check that approval and evidence belong to the delivered revision.
 - Look for a disabled check, weakened assertion or new bypass. Verify the failure case still fails. Check unbounded retries or paid work that can outlive a budget.
 
+### Security checks
+
+Deepen pass one when explicitly requested or when payments, rewards or sign-in are affected directly or indirectly. Keep both ordinary passes.
+
+- Trace each affected entry point through callbacks, caches, queues and retries to the read, write or external action. Identify the actor, resource and tenant. Verify server-side permissions, tenant isolation and current consent at the point of use, including after revocation.
+- Treat client, model and tool output as untrusted. Check validation against authoritative data before any write or external action. Check that denied, malformed or stale requests leave no unauthorized effects or sensitive data in responses, logs or caches.
+- For payments and rewards, verify the account, amount, currency or points and eligibility. Check callback authenticity and confirm duplicate, concurrent or retried events cannot double-charge, double-credit or repeat a reversal.
+- For sign-in, trace identity binding through callbacks and recovery. Check token expiry, single use where required, session rotation and invalidation on logout or revocation.
+
+For each affected path, cite the control and evidence for an allowed and a denied or replayed case. Distinguish source inspection from tests run. State any unverified boundary and its consequence. For plans, specify the expected controls and test cases instead.
+
 ## Pass two — regressions and maintainability
 
 **Trace existing behavior before giving a verdict.** Start with each changed contract, default or shared dependency. Find callers outside the feature, including jobs and other screens. Compare the base with the proposed behavior for a representative existing use. Follow side effects such as writes, notifications, cache updates and retries. Check for missing, repeated or reordered effects. Widen coverage when a shared dependency has several distinct uses.

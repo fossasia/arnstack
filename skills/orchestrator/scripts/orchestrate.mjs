@@ -409,6 +409,9 @@ export function orchestrate([command, ...argv]) {
       attempt: item.attempt, handle: item.handle, resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
     checkFresh(current, root)
     const { history, snapshot: checkout, ...brief } = item
+    if (item.mode === 'review') {
+      brief.condition += ' If explicitly requested or if the change directly or indirectly affects payments, rewards or sign-in, apply the review checklist’s security checks within this review. Cite evidence and gaps for each affected path.'
+    }
     if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject' && entry.failure !== 'stale')?.note
     const owner = current.items.find(i => i.id === item.lead)
     if (owner) brief.scope = owner.delegation ?? owner.evidence

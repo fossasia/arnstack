@@ -14,6 +14,8 @@ Start with the original request, acceptance criteria, repository rules (`AGENTS.
 
 For every change, trace side effects beyond the edited files. Compare affected consumers with the base and check what should stay unchanged. For any UI impact, including indirect changes through shared styles or data, compare the result with an established screen and check reuse of existing components, tokens and interaction patterns. Cite the relevant consumer or UI reference and any gaps, even in a clean review.
 
+If the user requests a security review or the change affects payments, rewards or sign-in, apply the [security checks](references/checklist.md#security-checks) within the usual review. Trace actual impact, including indirect changes through shared code, configuration and background jobs. A keyword alone does not establish impact. For plans, identify required controls and missing acceptance cases. For diffs, cite evidence and gaps even when no defect is found.
+
 Separate observed facts from inferences. Name the specific claim, number or step that is suspect and say why. Check whether the evidence actually measures the requested outcome. Use concrete counterexamples. Inspect performance and accessibility where the change affects them.
 
 Return findings ordered by impact with path, line, trigger, consequence and a minimal correction. State any uncovered cases. If no issue is supported, say so briefly. Do not edit, commit, post comments, authorize delivery or start another reviewer.
