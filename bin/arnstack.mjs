@@ -6,13 +6,26 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
+import pkg from '../package.json' with { type: 'json' }
 
 const args = process.argv.slice(2)
+const memoryHook = args[0] === 'memory' && args[1] === 'hook'
+if (process.stderr.isTTY && !memoryHook && !process.env.CI && !process.env.NO_UPDATE_NOTIFIER) {
+  try {
+    const { notifyUpdate } = await import('./update.mjs')
+    await notifyUpdate(pkg.version)
+  } catch {} // An update check must never prevent a command from running.
+}
+if (args[0] === '--version' || args[0] === '-v') {
+  console.log(pkg.version)
+  process.exit(0)
+}
 if (args[0] === 'install') args.shift()
 const flags = args.slice(0, args.includes('--') ? args.indexOf('--') : args.length)
 if (flags.includes('--help') || flags.includes('-h')) {
   const { connectHelp } = await import('./connect/cli.mjs')
-  console.log(`arnstack setup [directory] [--agent name] [--prefix str]
+  console.log(`arnstack --version | -v
+arnstack setup [directory] [--agent name] [--prefix str]
                [--on-conflict skip|rename|overwrite] [--force] [--dry-run | --yes]
 arnstack run [file|-]  (defaults to BRD.md, - reads a private brief from stdin)
              [--precheck executable-path] (failure skips run before initialization)
@@ -53,7 +66,7 @@ ${connectHelp}`)
 }
 
 try {
-  if (!(args[0] === 'memory' && args[1] === 'hook')) await refreshMemoryRuntime()
+  if (!memoryHook) await refreshMemoryRuntime()
   if (args[0] === 'org' || args[0] === 'agent') {
     const { connect } = await import('./connect/cli.mjs')
     const result = await connect(args)
