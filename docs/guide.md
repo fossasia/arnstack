@@ -681,7 +681,14 @@ A global install also gives your agents one shared memory on this laptop. It cov
 | Codex | Session start, after compaction, each prompt | Prompts, last reply, files touched, compaction summary read from the session transcript |
 | Gemini CLI | Session start, each prompt (`BeforeAgent`), in trusted folders only | Prompts, last reply |
 | Kiro | Session start, each prompt, a global steering file | Prompts, last reply, compaction summary |
-| Antigravity and others | Rules block that runs `arnstack memory context` | Notes you or the agent save |
+| [Antigravity](https://antigravity.google/docs/hooks/) | Session start and before model calls, with a rules fallback | Prompts and files touched |
+| Other agents | Call `arnstack memory hook plain session-start` and `arnstack memory hook plain prompt` with JSON on stdin | Send `cwd`, `session_id` and the user’s `prompt` to share the same learning rules |
+
+In Codex, open `/hooks` once to approve the Arnstack commands, then start a new session. The install status shows which commands are configured. Codex decides whether they are trusted.
+
+**Automatic notes.** With prompt capture enabled, hooks recognize short, standalone English statements such as “We use pnpm”, “We decided to use SQLite”, “I prefer small patches” and “Remember that migrations live in db/migrate”. These become project notes without waiting for compaction. Say “Across all projects, I prefer short replies” to save a global preference. Other prompts can still appear in session excerpts. Project notes can match searches from other projects in the shared pool.
+
+The hook skips automatic prompt notes for review and disabled projects, excluded paths, subagents, questions, multiline prompts and text changed by redaction. Use `arnstack memory config autoNotes false` to disable this feature independently. Inspect saved notes with `arnstack memory notes --all` and delete one with `arnstack memory remove <id>`.
 
 **Compaction.** Auto and manual compaction work the same way.
 - **Claude Code:** `PreCompact` adds instructions to the compaction prompt asking the model to end its summary with a `## Durable memory` list. Claude then starts the fresh context (`SessionStart` with source `compact`, which injects memory again) and sends `PostCompact` with the summary. Arnstack stores the summary as the session digest, without the `<summary>` and `<analysis>` wrappers, and saves each bullet as a project note. Those new notes are shown once, with the next prompt.

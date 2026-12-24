@@ -335,6 +335,7 @@ test('hook installers merge with existing agent settings, stay idempotent and un
   json(root, ['memory', 'hooks', 'uninstall'])
   const restored = JSON.parse(readFileSync(claudeSettings, 'utf8'))
   assert.deepEqual(restored, { model: 'opus', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } })
+  assert.ok(!existsSync(join(home, '.gemini/config/hooks.json')))
   assert.ok(!existsSync(join(home, '.kiro/hooks/arnstack-memory.json')))
   assert.equal(readFileSync(join(home, '.gemini/GEMINI.md'), 'utf8'), '# My rules\n\nBe kind.\n')
   assert.ok(!existsSync(join(store, 'runtime')))
@@ -365,6 +366,8 @@ test('a global install connects memory for the named agents, or defaults plus de
   assert.ok(!existsSync(join(home, '.codex/hooks.json')))
   const named = JSON.parse(run(root, ['--skill', 'learn', '--agent', 'codex', '--dry-run']).stdout)
   assert.deepEqual(named.memory.agents.map(a => a.agent), ['codex'])
+  const agy = JSON.parse(run(root, ['--skill', 'learn', '--agent', 'antigravity', '--dry-run']).stdout)
+  assert.deepEqual(agy.memory.agents.map(a => a.agent), ['antigravity'])
   const defaults = JSON.parse(run(root, ['--skill', 'learn', '--dry-run']).stdout)
   assert.deepEqual(defaults.memory.agents.map(a => a.agent).sort(), ['antigravity', 'claude', 'codex', 'kiro'])
   const installed = run(root, ['--skill', 'learn', '--agent', 'codex', '--yes'])
@@ -374,11 +377,13 @@ test('a global install connects memory for the named agents, or defaults plus de
 })
 
 test('flow briefs include saved notes and wipe removes memory pools', t => {
-  const { json, run, repo, home } = fixture(t)
+  const { json, run, repo, home, hook } = fixture(t)
   const app = repo('app', { 'package.json': '{"name":"app"}' })
   run(app, ['init'])
   json(app, ['memory', 'note', 'The orders table is partitioned by month', '--kind', 'fact', '--pin'])
   json(app, ['memory', 'note', 'Answer tersely', '--global'])
+  hook('claude', 'prompt', { cwd: app, prompt: 'We use pnpm' })
+  assert.equal(json(app, ['memory', 'status']).projectNotes, 2)
   const brief = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { recall } from ${JSON.stringify(resolve('skills/orchestrator/scripts/project.mjs'))}; console.log(JSON.stringify(recall(${JSON.stringify(app)}, {})))`],
   { env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8' })
@@ -651,4 +656,104 @@ test('a clean uninstall removes install backups and an upgraded CLI refreshes th
   json(root, ['memory', 'hooks', 'uninstall'])
   assert.equal(readFileSync(join(home, '.claude/settings.json'), 'utf8'), '{"theme":"dark"}\n')
   assert.ok(!existsSync(join(home, '.claude/settings.json.arnstack-backup')))
+})
+
+test('ordinary prompts teach durable notes with explicit global scope and privacy controls', t => {
+  const { repo, json, hook, root, run } = fixture(t)
+  const cwd = repo('api')
+  const other = repo('other')
+  const send = (prompt, extra = {}) => hook('codex', 'prompt', { cwd, session_id: 'a', prompt, ...extra })
+  send('I prefer concise diffs globally.')
+  send('I prefer short replies across all projects.')
+  send('I prefer short replies across all projects.')
+  send('We decided to use SQLite for queues.')
+  send('Remember that migrations live in db/migrate')
+  send('I prefer pnpm')
+  send('Remember that unrelated scratch fact', { cwd: root })
+  send('Across all projects, I prefer global subagents', { agent_id: 'child' })
+  send('Remember that password=supersecret1')
+  send('I prefer <private>hidden</private> globally')
+  send('We decided to use this?')
+  send('Never mind.')
+  send('Always fails on macOS.')
+  send('We use pnpm; please fix the login test')
+  send('We decided to use Jest, update the tests')
+  send('Across all projects, I prefer short replies and now fix login')
+  const hidden = join(cwd, 'hidden')
+  mkdirSync(hidden)
+  const link = join(root, 'alias')
+  execFileSync('ln', ['-s', hidden, link])
+  json(cwd, ['memory', 'config', 'excludePaths', hidden])
+  assert.equal(hook('codex', 'session-start', { cwd: link }), '')
+  send('We use private tooling', { cwd: link, session_id: 'hidden' })
+  assert.ok(!json(cwd, ['memory', 'sessions']).sessions.some(s => s.id === 'codex:hidden'))
+  send('I prefer code blocks\nGlobally use tables')
+  json(cwd, ['memory', 'config', 'autoNotes', 'false'])
+  send('I prefer verbose output globally')
+  json(cwd, ['memory', 'config', 'autoNotes', 'true'])
+  run(other, ['init', '--learning', 'review'])
+  send('Across all projects, I prefer editor tabs', { cwd: other })
+  json(cwd, ['memory', 'config', 'capturePrompts', 'false'])
+  send('Across all projects, I prefer slow builds')
+  const notes = json(cwd, ['memory', 'notes', '--all'])
+  assert.deepEqual(notes.global.map(n => n.text).sort(), ['I prefer concise diffs', 'I prefer short replies'])
+  assert.deepEqual(notes.project.notes.map(n => n.kind).sort(), ['decision', 'fact', 'preference'])
+  const start = dir => context(hook('claude', 'session-start', { cwd: dir, session_id: 'b' }))
+  assert.match(start(cwd), /SQLite for queues/)
+  assert.match(start(other), /I prefer short replies/)
+  assert.equal(json(other, ['recall', 'SQLite', '--project']).results.length, 0)
+})
+
+test('Codex approval records can coexist with hooks.json', () => {
+  const approvals = '[hooks.state."/Users/me/.codex/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:abc"\n'
+  assert.equal(tomlDefinesHooks(approvals), false)
+  assert.equal(tomlDefinesHooks(approvals + '[[hooks.Stop]]\n'), true)
+})
+
+test('installed Antigravity hooks learn once per turn and preserve other definitions', t => {
+  const { home, env, json, repo } = fixture(t, { agents: ['.gemini/config', '.gemini/antigravity-cli'] })
+  const path = join(home, '.gemini/config/hooks.json')
+  const original = '{"lint":{"Stop":[{"type":"command","command":"lint"}]}}\n'
+  writeFileSync(path, original)
+  const cwd = repo('api')
+  json(cwd, ['memory', 'hooks', 'install', '--agent', 'agy'])
+  json(cwd, ['memory', 'hooks', 'install', '--agent', 'antigravity'])
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  assert.deepEqual(config.lint, JSON.parse(original).lint)
+  const fire = (name, extra = {}) => {
+    const handlers = config['arnstack-memory'][name]
+    assert.equal(handlers.length, 1)
+    const [, script, event] = handlers[0].command.match(/"([^"]+)" antigravity (\S+)$/)
+    const input = { conversationId: 'a', rootConversationId: 'a', workspacePaths: [cwd], ...extra }
+    return JSON.parse(execFileSync(process.execPath, [script, 'antigravity', event], { env, input: JSON.stringify(input) }))
+  }
+  assert.match(fire('SessionStart').injectSteps[0].systemMessage.systemMessage, /This project: api/)
+  for (const invocationNum of [0, 1]) fire('PreInvocation', { invocationNum, lastUserInput: 'We use DuckDB' })
+  fire('PreInvocation', { conversationId: 'child', lastUserInput: 'We use MySQL' })
+  assert.equal(json(cwd, ['memory', 'sessions']).sessions[0].prompts.length, 1)
+  assert.deepEqual(json(cwd, ['memory', 'notes']).project.notes.map(n => n.text), ['We use DuckDB'])
+  fire('Stop')
+  fire('PreInvocation', { lastUserInput: 'We use DuckDB' })
+  assert.equal(json(cwd, ['memory', 'sessions']).sessions[0].prompts.length, 2)
+  const installed = readFileSync(path, 'utf8')
+  writeFileSync(path, '{')
+  assert.equal(json(cwd, ['memory', 'hooks', 'status']).agents.antigravity.installed, true)
+  writeFileSync(path, installed)
+  json(cwd, ['memory', 'hooks', 'uninstall', '--agent', 'agy'])
+  assert.equal(readFileSync(path, 'utf8'), original)
+})
+
+test('all prompt adapters share project and global learning', t => {
+  const { repo, hook, json } = fixture(t)
+  const cwd = repo('shared')
+  for (const agent of ['claude', 'codex', 'gemini', 'kiro', 'agy', 'plain']) {
+    for (const prompt of ['We use SQLite', 'Across all projects, I prefer concise replies']) {
+      const payload = agent === 'agy' ? { lastUserInput: prompt } : agent === 'kiro' ? {} : { prompt }
+      hook(agent, 'prompt', { cwd, ...payload }, agent === 'kiro' ? { USER_PROMPT: prompt } : {})
+    }
+    const notes = json(cwd, ['memory', 'notes', '--all'])
+    assert.equal(notes.project.notes[0].source.agent, agent === 'agy' ? 'antigravity' : agent)
+    assert.equal(notes.global[0].source.agent, notes.project.notes[0].source.agent)
+    for (const note of [notes.project.notes[0], notes.global[0]]) json(cwd, ['memory', 'remove', note.id])
+  }
 })

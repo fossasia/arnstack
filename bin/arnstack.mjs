@@ -105,9 +105,8 @@ async function knownAgentSet() {
 // Memory hooks follow the agents named with --agent. Without --agent they follow the default agents
 // plus agents found on this machine.
 async function connectMemory(agents, explicit, dryRun) {
-  const memoryAgentNames = { codex: 'codex', 'claude-code': 'claude', 'antigravity-cli': 'antigravity', 'gemini-cli': 'gemini', kiro: 'kiro', 'kiro-cli': 'kiro' }
-  const { detectAgents, manageIntegrations } = await import('../skills/orchestrator/scripts/memory-hooks.mjs')
-  const named = agents.map(a => memoryAgentNames[a]).filter(Boolean)
+  const { detectAgents, manageIntegrations, normalizeAgent } = await import('../skills/orchestrator/scripts/memory-hooks.mjs')
+  const named = agents.map(normalizeAgent).filter(agent => agent && agent !== 'plain')
   const chosen = [...new Set(explicit ? named : [...named, ...detectAgents()])]
   if (!chosen.length) return null
   return manageIntegrations(['install', ...chosen.flatMap(a => ['--agent', a]), ...(dryRun ? ['--dry-run'] : [])])
