@@ -11,7 +11,7 @@
 //   Gemini:  no post-compression event; hook context is HTML-escaped; hooks run only in trusted folders.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -146,7 +146,11 @@ export function transcriptSummary(path, maxBytes = 4 * 1024 * 1024) {
 
 function target(input, config) {
   const { project, settings, disabled } = scopeFor(input.cwd, config)
-  if (excluded(input.cwd, config)) return { project: null, dir: null, disabled: true }
+  let cwd = input.cwd
+  if (config.excludePaths?.length) {
+    try { cwd = realpathSync(cwd) } catch { /* Keep the supplied path for missing directories. */ }
+  }
+  if (excluded(cwd, config)) return { project: null, dir: null, disabled: true }
   if (project && !disabled) return { project, dir: project.dir, review: settings?.learning === 'review' }
   if (project && disabled) return { project: null, dir: null, disabled: true }
   return { project: null, dir: globalDir() }
@@ -189,6 +193,8 @@ function promptNote(prompt, where, config) {
   if (scope === 'project' && !where.project) return
   const body = text.replace(global, '').trim()
   if (!body || /^(?:when|if|how|what|to)\b/i.test(body)) return
+  // A convention followed by a one-off task belongs only in the session digest.
+  if (/[;,]|\s[—–-]\s|\b(?:please|can you|could you|then|and now|and also)\b/i.test(body)) return
   const preference = /^(?:I (?:prefer|always use|never use)|always|never)\s+\S/i.test(body)
   if (scope === 'global' && !preference && !explicit) return
   if (preference) return { text: body, scope, kind: 'preference' }
