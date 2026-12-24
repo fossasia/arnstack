@@ -24,6 +24,8 @@ Restart your agent session and try `$debug Fix issue #42 and add a regression te
 | One project without a global CLI | `npx --yes arnstack setup` |
 | Update global CLI and skills | `npm install -g arnstack@latest && arnstack install --global` |
 
+Run `arnstack --version` to see the installed CLI version. Interactive commands check npm for updates, cache successful checks for 24 hours and show a reminder on stderr whenever a newer version is available. Set `NO_UPDATE_NOTIFIER=1` to skip the check and reminder. CI, memory hooks and commands with redirected stderr skip both automatically.
+
 [Using multiple projects and updating skills](https://fossasia.github.io/arnstack/quick-start/#use-multiple-projects)
 
 ### Memory across projects and agents
