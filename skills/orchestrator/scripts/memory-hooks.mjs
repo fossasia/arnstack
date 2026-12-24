@@ -21,14 +21,14 @@ import {
   touchProject, updateSession,
 } from './memory.mjs'
 import {
-  asMap, base, cleanCapture, ensureDir, globalDir, logError, now, oneLine, readConfig, readJson, readTail, redact,
+  asMap, base, cleanCapture, ensureDir, excluded, globalDir, logError, now, oneLine, readConfig, readJson, readTail, redact,
   relativePath, updateJson, writePrivateText,
 } from './memory-store.mjs'
 
 export const events = ['session-start', 'prompt', 'pre-compact', 'post-compact', 'stop', 'session-end']
 const agentAliases = {
   claude: 'claude', 'claude-code': 'claude', codex: 'codex', gemini: 'gemini', 'gemini-cli': 'gemini', kiro: 'kiro',
-  'kiro-cli': 'kiro', antigravity: 'antigravity', 'antigravity-cli': 'antigravity', plain: 'plain', generic: 'plain',
+  'kiro-cli': 'kiro', agy: 'antigravity', antigravity: 'antigravity', 'antigravity-cli': 'antigravity', plain: 'plain', generic: 'plain',
 }
 export const normalizeAgent = name => agentAliases[String(name ?? '').toLowerCase()] ?? null
 
@@ -63,23 +63,25 @@ export function normalizeInput(agent, raw, env = process.env) {
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   let summary = [input.compact_summary, input.summary, input.compactSummary].find(v => typeof v === 'string') ?? ''
   if (!summary) summary = readSummaryFile(input.summary_path ?? input.summaryPath)
-  let sessionId = str(input.session_id ?? input.sessionId ?? env.GEMINI_SESSION_ID ?? env.CODEX_SESSION_ID, 120)
+  let sessionId = str(input.session_id ?? input.sessionId ?? input.conversationId ?? env.GEMINI_SESSION_ID ?? env.CODEX_SESSION_ID, 120)
   // Without a session id, group a day's activity together instead of one record that grows forever.
   if (!sessionId) sessionId = 'unknown-' + new Date().toISOString().slice(0, 10)
-  const prompt = str(input.prompt ?? input.user_prompt ?? input.userPrompt ?? env.USER_PROMPT, 1024 * 1024)
+  const prompt = str(input.prompt ?? input.user_prompt ?? input.userPrompt ?? input.lastUserInput ?? env.USER_PROMPT, 1024 * 1024)
   return {
     agent,
     sessionId,
     cwd: str(input.cwd, 4096) || (Array.isArray(input.workspace_roots) ? str(input.workspace_roots[0], 4096) : '')
-      || env.CLAUDE_PROJECT_DIR || env.GEMINI_PROJECT_DIR || process.cwd(),
+      || (Array.isArray(input.workspacePaths) ? str(input.workspacePaths[0], 4096) : '')
+      || (agent === 'antigravity' ? homedir() : '') || env.CLAUDE_PROJECT_DIR || env.GEMINI_PROJECT_DIR || process.cwd(),
     source: str(input.source ?? input.trigger, 20).replace(/[^a-z_-]/gi, ''),
     // Gemini prepends session-start context to the prompt in headless mode; it is not the user's words.
     prompt: prompt.replace(/^\s*<hook_context>[\s\S]*?<\/hook_context>\s*/i, ''),
     summary,
     lastMessage: str(input.last_assistant_message ?? input.prompt_response ?? input.lastAssistantMessage, 64 * 1024),
     transcript: str(input.transcript_path ?? input.transcriptPath, 4096),
-    subagent: !!(input.agent_id || input.agentId || input.parent_session_id),
-    model: str(input.model, 60).replace(/[^\w.:/-]/g, ''),
+    subagent: !!(input.agent_id || input.agentId || input.parent_session_id ||
+      (input.rootConversationId && input.rootConversationId !== input.conversationId)),
+    model: str(input.model ?? input.modelName, 60).replace(/[^\w.:/-]/g, ''),
   }
 }
 
@@ -143,8 +145,9 @@ export function transcriptSummary(path, maxBytes = 4 * 1024 * 1024) {
 // Event handling
 
 function target(input, config) {
-  const { project, disabled } = scopeFor(input.cwd, config)
-  if (project && !disabled) return { project, dir: project.dir }
+  const { project, settings, disabled } = scopeFor(input.cwd, config)
+  if (excluded(input.cwd, config)) return { project: null, dir: null, disabled: true }
+  if (project && !disabled) return { project, dir: project.dir, review: settings?.learning === 'review' }
   if (project && disabled) return { project: null, dir: null, disabled: true }
   return { project: null, dir: globalDir() }
 }
@@ -171,6 +174,28 @@ function summaryHeadOf(summary) {
   const head = beforeSection.split(/\r?\n/).map(l => l.replace(/^[#>*\-\s]+/, '').trim())
     .find(l => l.length > 20 && !/^(summary|analysis|conversation summary|this session is being continued)\b/i.test(l))
   return head ? oneLine(head, 240) : ''
+}
+
+// Only promote short, standalone user statements. Never guess global scope from
+// a project convention, a summary, an assistant reply or a scratch directory.
+function promptNote(prompt, where, config) {
+  const line = prompt.trim()
+  if (!config.autoNotes || where.review || line.length > config.maxPromptChars ||
+      /[\r\n?]|[.!]\s|<|\[private\]/i.test(line) || redact(line) !== line) return
+  const global = /^(?:across all projects|in all projects|in every project|globally)[,:]?\s+|\s+(?:across all projects|in all projects|in every project)[.!]?$/i
+  const text = line.replace(/^(?:please\s+)?remember(?:\s+that)?[,:]?\s+/i, '')
+  const explicit = text !== line
+  const scope = global.test(text) ? 'global' : 'project'
+  if (scope === 'project' && !where.project) return
+  const body = text.replace(global, '').trim()
+  if (!body || /^(?:when|if|how|what|to)\b/i.test(body)) return
+  const preference = /^(?:I (?:prefer|always use|never use)|always|never)\s+\S/i.test(body)
+  if (scope === 'global' && !preference && !explicit) return
+  if (preference) return { text: body, scope, kind: 'preference' }
+  if (/^(?:we (?:decided|agreed)|decision:)\s+\S/i.test(body)) return { text: body, scope, kind: 'decision' }
+  if (explicit || /^(?:we use|this (?:project|repo|repository) uses)\s+\S/i.test(body)) {
+    return { text: body, scope, kind: 'fact' }
+  }
 }
 
 export function handleEvent(agent, event, input, config = readConfig()) {
@@ -210,6 +235,9 @@ export function handleEvent(agent, event, input, config = readConfig()) {
     let pending = []
     if (where.dir) {
       const session = readSessions(where.dir).find(s => s.id === key)
+      // Antigravity repeats the same lastUserInput on every model call within a turn.
+      if (agent === 'antigravity' && session?.activePrompt &&
+          session.prompts?.at(-1)?.text === cleanCapture(prompt, config.maxPromptChars)) return ''
       exclude = new Set([...(session?.injected ?? []), key])
       pending = Array.isArray(session?.pending) ? session.pending : []
     }
@@ -219,10 +247,15 @@ export function handleEvent(agent, event, input, config = readConfig()) {
     if (where.dir && !input.subagent) safely(() => {
       const text = cleanCapture(prompt, config.maxPromptChars)
       const captured = config.capturePrompts && text && text !== '[private]'
+      if (captured) {
+        const note = promptNote(prompt, where, config)
+        if (note) safely(() => addNote({ ...note, origin: 'prompt', agent, session: key, cwd: input.cwd }))
+      }
       updateSession(where.dir, key, s => {
         if (captured) {
           const prompts = [...(s.prompts ?? []), { at: now(), text }]
           // Keep the first intents (the goal) and the latest ones (where the work is now), never more than the cap.
+          if (agent === 'antigravity') s.activePrompt = true
           s.prompts = keepPrompts(prompts, config.promptsPerSession)
         }
         s.injected = [...new Set([...(s.injected ?? []), ...extra.ids])].slice(-200)
@@ -277,6 +310,7 @@ export function handleEvent(agent, event, input, config = readConfig()) {
     if (!where.dir || input.subagent) return ''
     const files = where.project ? transcriptFiles(input.transcript, where.project.root) : []
     updateSession(where.dir, key, s => {
+      delete s.activePrompt
       if (config.captureOutcomes && input.lastMessage) s.outcome = cleanCapture(input.lastMessage, 400)
       if (files.length) s.files = [...new Set([...files, ...(s.files ?? [])])].slice(0, 15)
       if (event === 'session-end') s.endedAt = now()
@@ -353,6 +387,9 @@ const hookEventNames = {
 }
 
 export function formatOutput(agent, event, text) {
+  if (agent === 'antigravity') {
+    return text ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] }) : '{}'
+  }
   if (agent === 'gemini') {
     // Gemini parses stdout as JSON, so always reply with a JSON object.
     if (!text || !hookEventNames.gemini[event]) return '{}'
@@ -382,7 +419,7 @@ async function readStdin(limit = 8 * 1024 * 1024) {
 export async function runHook(agentName, event, { stdin } = {}) {
   const agent = normalizeAgent(agentName)
   if (!agent || !events.includes(event)) {
-    throw Error(`Use memory hook <claude|codex|gemini|kiro|plain> <${events.join('|')}>.`)
+    throw Error(`Use memory hook <claude|codex|gemini|kiro|antigravity|plain> <${events.join('|')}>.`)
   }
   let text = ''
   try {
@@ -448,7 +485,7 @@ export const integrationTargets = () => ({
   codex: { settings: join(process.env.CODEX_HOME || join(home(), '.codex'), 'hooks.json') },
   gemini: { settings: join(home(), '.gemini', 'settings.json') },
   kiro: { hooks: join(home(), '.kiro', 'hooks', 'arnstack-memory.json'), steering: join(home(), '.kiro', 'steering', 'arnstack-memory.md') },
-  antigravity: { rules: join(home(), '.gemini', 'GEMINI.md') },
+  antigravity: { hooks: join(home(), '.gemini', 'config', 'hooks.json'), rules: join(home(), '.gemini', 'GEMINI.md') },
 })
 
 export function detectAgents() {
@@ -456,7 +493,7 @@ export function detectAgents() {
   if (existsSync(process.env.CLAUDE_CONFIG_DIR || join(home(), '.claude'))) found.push('claude')
   if (existsSync(process.env.CODEX_HOME || join(home(), '.codex'))) found.push('codex')
   if (existsSync(join(home(), '.gemini'))) found.push('gemini')
-  if (existsSync(join(home(), '.gemini', 'antigravity'))) found.push('antigravity')
+  if (['antigravity', 'antigravity-ide', 'antigravity-cli'].some(dir => existsSync(join(home(), '.gemini', dir)))) found.push('antigravity')
   if (existsSync(join(home(), '.kiro'))) found.push('kiro')
   return found
 }
@@ -656,6 +693,8 @@ export function tomlDefinesHooks(text) {
     const header = line.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/)
     if (header) {
       table = header[1].replace(/["']/g, '').replace(/\s+/g, '')
+      // Codex stores approvals for hooks.json under hooks.state.<key>.
+      if (table === 'hooks.state' || table.startsWith('hooks.state.')) continue
       if (table === 'hooks' || table.startsWith('hooks.')) return true
       continue
     }
@@ -664,11 +703,34 @@ export function tomlDefinesHooks(text) {
   return false
 }
 
+// Antigravity uses named definitions with direct handler arrays, unlike Gemini CLI.
+// https://antigravity.google/docs/hooks/
+function planAntigravityHooks(path, remove, node, created) {
+  const { value, exists, indent } = readUserJson(path)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(`Expected an object in ${path}.`)
+  const next = { ...value }
+  const events = { SessionStart: 'session-start', PreInvocation: 'prompt', Stop: 'stop' }
+  if (Object.hasOwn(next, marker)) {
+    const entries = Object.entries(next[marker] ?? {})
+    if (!entries.length || !entries.every(([name, handlers]) => Object.hasOwn(events, name) &&
+        Array.isArray(handlers) && handlers.length === 1 && isOurs(handlers[0]?.command))) {
+      throw Error(`Preserving custom ${marker} definition in ${path}. Rename it before changing Arnstack hooks.`)
+    }
+    delete next[marker]
+  }
+  if (!remove) next[marker] = Object.fromEntries(Object.entries(events).map(([name, event]) =>
+    [name, [{ type: 'command', command: hookCommand('antigravity', event, node) }]]))
+  if (JSON.stringify(next) === JSON.stringify(value)) return []
+  if (remove && created && !Object.keys(next).length) return [{ path, remove: true }]
+  return [{ path, content: restoredText(path, next) ?? JSON.stringify(next, null, indent) + '\n', hooksCreated: !exists }]
+}
+
 function planAgent(agent, remove, node) {
   const targets = integrationTargets()
   const changes = []
   const warnings = []
-  const created = asMap(readJson(join(globalDir(), 'integrations.json'), {}))[agent]?.created === true
+  const previousInstall = asMap(readJson(join(globalDir(), 'integrations.json'), {}))[agent]
+  const created = previousInstall?.created === true
   if (['claude', 'codex', 'gemini'].includes(agent)) {
     const path = targets[agent].settings
     const current = readUserJson(path)
@@ -697,6 +759,7 @@ function planAgent(agent, remove, node) {
       changes.push({ path: targets.kiro.steering, content: kiroSteering(snapshotText() || '<arnstack-memory>\nNo memory yet.\n</arnstack-memory>'), own: true, mode: 0o600 })
     }
   } else if (agent === 'antigravity') {
+    changes.push(...planAntigravityHooks(targets.antigravity.hooks, remove, node, previousInstall?.hooksCreated))
     const path = targets.antigravity.rules
     const stat = lstatSync(path, { throwIfNoEntry: false })
     if (stat?.isSymbolicLink()) throw Error(`${path} is a symbolic link. Add the arnstack rules block there by hand.`)
@@ -735,7 +798,8 @@ export function manageIntegrations(args) {
           const settings = readUserJson(targets[agent].settings).value
           installed = Object.values(asMap(settings.hooks)).flat().some(g => Array.isArray(g?.hooks) && g.hooks.some(h => isOurs(h?.command)))
         } else if (agent === 'kiro') installed = existsSync(targets.kiro.hooks)
-        else installed = existsSync(targets.antigravity.rules) && readFileSync(targets.antigravity.rules, 'utf8').includes(blockStart)
+        else installed = isOurs(readUserJson(targets.antigravity.hooks).value?.[marker]?.PreInvocation?.[0]?.command)
+          || existsSync(targets.antigravity.rules) && readFileSync(targets.antigravity.rules, 'utf8').includes(blockStart)
       } catch {}
       report[agent] = { installed, detected: detected.includes(agent), ...asMap(integrations[agent]) }
     }
@@ -777,11 +841,12 @@ export function manageIntegrations(args) {
   updateJson(globalDir(), 'integrations.json', current => {
     const next = asMap(current)
     const targets = integrationTargets()
-    for (const { agent } of plan) {
+    for (const { agent, changes } of plan) {
       if (remove) delete next[agent]
       else {
         next[agent] = {
           installedAt: now(),
+          ...((changes.some(c => c.hooksCreated) || next[agent]?.hooksCreated) && { hooksCreated: true }),
           ...((created[agent] || next[agent]?.created) && { created: true }),
           ...(agent === 'kiro' && { steering: targets.kiro.steering }),
         }
@@ -792,7 +857,7 @@ export function manageIntegrations(args) {
   // A clean uninstall also removes the backups taken at install time.
   if (remove && !errors.length) {
     for (const path of [integrationTargets().claude.settings, integrationTargets().codex.settings, integrationTargets().gemini.settings,
-      integrationTargets().antigravity.rules]) {
+      integrationTargets().antigravity.hooks, integrationTargets().antigravity.rules]) {
       if (plan.some(p => p.changes.some(c => c.path === path)) || !existsSync(path)) rmSync(path + '.arnstack-backup', { force: true })
     }
   }
@@ -810,6 +875,7 @@ function notesFor(agents, remove) {
   if (agents.includes('codex')) notes.push('Codex asks you to trust new hooks once: run /hooks in Codex and approve the arnstack entries.')
   if (agents.includes('gemini')) notes.push('Gemini CLI runs hooks only in trusted folders, and may ask you to trust the changed hooks on the next start.')
   if (agents.includes('claude')) notes.push('Restart Claude Code sessions to load the hooks (check with /hooks).')
+  if (agents.includes('antigravity')) notes.push('Start a new Antigravity conversation to load the memory hooks.')
   if (agents.includes('kiro')) notes.push('Kiro loads ~/.kiro/hooks and the arnstack-memory steering file on the next session.')
   return notes
 }

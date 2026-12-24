@@ -20,6 +20,7 @@ export const now = () => new Date().toISOString()
 export const defaultConfig = Object.freeze({
   enabled: true,
   capturePrompts: true,
+  autoNotes: true,
   captureOutcomes: true,
   injectOnStart: true,
   injectOnPrompt: true,
