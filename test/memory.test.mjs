@@ -377,11 +377,13 @@ test('a global install connects memory for the named agents, or defaults plus de
 })
 
 test('flow briefs include saved notes and wipe removes memory pools', t => {
-  const { json, run, repo, home } = fixture(t)
+  const { json, run, repo, home, hook } = fixture(t)
   const app = repo('app', { 'package.json': '{"name":"app"}' })
   run(app, ['init'])
   json(app, ['memory', 'note', 'The orders table is partitioned by month', '--kind', 'fact', '--pin'])
   json(app, ['memory', 'note', 'Answer tersely', '--global'])
+  hook('claude', 'prompt', { cwd: app, prompt: 'We use pnpm' })
+  assert.equal(json(app, ['memory', 'status']).projectNotes, 2)
   const brief = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { recall } from ${JSON.stringify(resolve('skills/orchestrator/scripts/project.mjs'))}; console.log(JSON.stringify(recall(${JSON.stringify(app)}, {})))`],
   { env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8' })
@@ -671,6 +673,8 @@ test('ordinary prompts teach durable notes with explicit global scope and privac
   send('Remember that password=supersecret1')
   send('I prefer <private>hidden</private> globally')
   send('We decided to use this?')
+  send('Never mind.')
+  send('Always fails on macOS.')
   send('We use pnpm; please fix the login test')
   send('We decided to use Jest, update the tests')
   send('Across all projects, I prefer short replies and now fix login')
@@ -679,6 +683,7 @@ test('ordinary prompts teach durable notes with explicit global scope and privac
   const link = join(root, 'alias')
   execFileSync('ln', ['-s', hidden, link])
   json(cwd, ['memory', 'config', 'excludePaths', hidden])
+  assert.equal(hook('codex', 'session-start', { cwd: link }), '')
   send('We use private tooling', { cwd: link, session_id: 'hidden' })
   assert.ok(!json(cwd, ['memory', 'sessions']).sessions.some(s => s.id === 'codex:hidden'))
   send('I prefer code blocks\nGlobally use tables')
@@ -729,6 +734,10 @@ test('installed Antigravity hooks learn once per turn and preserve other definit
   fire('Stop')
   fire('PreInvocation', { lastUserInput: 'We use DuckDB' })
   assert.equal(json(cwd, ['memory', 'sessions']).sessions[0].prompts.length, 2)
+  const installed = readFileSync(path, 'utf8')
+  writeFileSync(path, '{')
+  assert.equal(json(cwd, ['memory', 'hooks', 'status']).agents.antigravity.installed, true)
+  writeFileSync(path, installed)
   json(cwd, ['memory', 'hooks', 'uninstall', '--agent', 'agy'])
   assert.equal(readFileSync(path, 'utf8'), original)
 })

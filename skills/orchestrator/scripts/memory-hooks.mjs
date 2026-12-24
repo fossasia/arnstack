@@ -150,7 +150,7 @@ function target(input, config) {
   if (config.excludePaths?.length) {
     try { cwd = realpathSync(cwd) } catch { /* Keep the supplied path for missing directories. */ }
   }
-  if (excluded(cwd, config)) return { project: null, dir: null, disabled: true }
+  if (excluded(cwd, config)) return null
   if (project && !disabled) return { project, dir: project.dir, review: settings?.learning === 'review' }
   if (project && disabled) return { project: null, dir: null, disabled: true }
   return { project: null, dir: globalDir() }
@@ -195,7 +195,7 @@ function promptNote(prompt, where, config) {
   if (!body || /^(?:when|if|how|what|to)\b/i.test(body)) return
   // A convention followed by a one-off task belongs only in the session digest.
   if (/[;,]|\s[—–-]\s|\b(?:please|can you|could you|then|and now|and also)\b/i.test(body)) return
-  const preference = /^(?:I (?:prefer|always use|never use)|always|never)\s+\S/i.test(body)
+  const preference = /^(?:I (?:prefer|always use|never use)|(?:always|never) use)\s+\S/i.test(body)
   if (scope === 'global' && !preference && !explicit) return
   if (preference) return { text: body, scope, kind: 'preference' }
   if (/^(?:we (?:decided|agreed)|decision:)\s+\S/i.test(body)) return { text: body, scope, kind: 'decision' }
@@ -208,6 +208,7 @@ export function handleEvent(agent, event, input, config = readConfig()) {
   if (!config.enabled) return ''
   const key = sessionKey(agent, input.sessionId)
   const where = target(input, config)
+  if (!where) return ''
   const budget = Math.min(config.startBudget, agentBudget[agent] ?? Infinity)
 
   if (event === 'session-start') {
@@ -804,8 +805,10 @@ export function manageIntegrations(args) {
           const settings = readUserJson(targets[agent].settings).value
           installed = Object.values(asMap(settings.hooks)).flat().some(g => Array.isArray(g?.hooks) && g.hooks.some(h => isOurs(h?.command)))
         } else if (agent === 'kiro') installed = existsSync(targets.kiro.hooks)
-        else installed = isOurs(readUserJson(targets.antigravity.hooks).value?.[marker]?.PreInvocation?.[0]?.command)
-          || existsSync(targets.antigravity.rules) && readFileSync(targets.antigravity.rules, 'utf8').includes(blockStart)
+        else {
+          try { installed = isOurs(readUserJson(targets.antigravity.hooks).value?.[marker]?.PreInvocation?.[0]?.command) } catch {}
+          if (!installed && existsSync(targets.antigravity.rules)) installed = readFileSync(targets.antigravity.rules, 'utf8').includes(blockStart)
+        }
       } catch {}
       report[agent] = { installed, detected: detected.includes(agent), ...asMap(integrations[agent]) }
     }

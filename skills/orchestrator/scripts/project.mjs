@@ -232,13 +232,13 @@ const store = { base, read, update, revision }
 
 export function recall(root, state) {
   const learned = recallContext(root, state, store)
-  // Notes saved with arnstack memory note (or captured from compaction) join the brief, capped and secret-free.
+  // Selected memory notes join the brief, capped and secret-free.
   const notes = []
   const load = (path, scope) => {
     try {
       const items = read(path)?.items ?? []
-      // Automatic compaction notes are unreviewed, so briefs carry only user and agent notes (or pinned ones).
-      return items.filter(n => typeof n?.text === 'string' && !containsSecret(n.text) && (n.origin !== 'compaction' || n.pinned))
+      // Automatic notes are unreviewed, so briefs carry only user and agent notes (or pinned ones).
+      return items.filter(n => typeof n?.text === 'string' && !containsSecret(n.text) && (['user', 'agent'].includes(n.origin) || n.pinned))
         .map(n => ({ ...n, scope }))
     } catch { return [] }
   }
