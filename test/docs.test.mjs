@@ -1,10 +1,11 @@
-import { join, relative } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, relative, posix } from 'node:path'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
 import { resolveSource } from 'skills'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import test, { before } from 'node:test'
 
 const base = new URL('https://fossasia.github.io/arnstack/')
@@ -108,7 +109,28 @@ test('the Skills client can discover every bundled skill under the Pages subpath
       const file = join(path.parentPath, path.name)
       const key = relative(src, file).replaceAll('\\', '/')
       assert.ok(files[key], file)
-      assert.ok(readFileSync(file).equals(files[key]), file)
+      if (key.endsWith('.md')) {
+        const prose = text => text.replace(/\]\([^)]*\)/g, ']')
+        assert.equal(prose(Buffer.from(files[key]).toString()), prose(readFileSync(file, 'utf8')), file)
+      } else assert.ok(readFileSync(file).equals(files[key]), file)
+    }
+    assert.deepEqual(Object.keys(files).filter(f => posix.basename(f) === 'SKILL.md'), ['SKILL.md'])
+    for (const [path, contents] of Object.entries(files)) {
+      if (!path.endsWith('.md')) continue
+      for (const [, link] of Buffer.from(contents).toString().matchAll(/\]\(([^)]+)\)/g)) {
+        if (/^https?:|^#/.test(link)) continue
+        const [target, anchor] = link.split('#')
+        const resolved = posix.join(posix.dirname(path), target)
+        assert.ok(files[resolved], name + '/' + path + ' links to missing ' + link)
+        if (anchor) {
+          const headings = Buffer.from(files[resolved]).toString().match(/^#+ .+$/gm) ?? []
+          assert.ok(headings.some(h => h.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === anchor), link)
+        }
+      }
+    }
+    if (name === 'orchestrator' || name === 'plan') {
+      assert.ok(files['references/related/file-pr/scripts/coderabbit.mjs'])
+      assert.ok(files['references/related/leaving-pr-comments/instructions.md'])
     }
   }
 
@@ -128,10 +150,17 @@ test('the Skills client can discover every bundled skill under the Pages subpath
   }
 })
 
-test('the published review example reproduces the regression and verifies the fix', () => {
+test('the published review example reproduces the regression and verifies the fix', t => {
   const example = readFileSync('docs/guide.md', 'utf8').split('## AI code review for regressions')[1].split('## Skill catalog')[0]
   const code = example.match(/```js\n([\s\S]*?)\n```/)[1]
-  const run = source => execFileSync(process.execPath, ['--input-type=commonjs', '-e', source], { stdio: 'pipe' })
+  assert.ok(example.includes('`node example.cjs`'))
+  const cwd = mkdtempSync(join(tmpdir(), 'arnstack-example-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
+  const run = source => {
+    writeFileSync(join(cwd, 'example.cjs'), source)
+    execFileSync(process.execPath, ['example.cjs'], { cwd, stdio: 'pipe' })
+  }
   assert.throws(() => run(code), /1 !== 20/)
   run(code.replace('offset: page - 1', 'offset: (page - 1) * limit'))
 })

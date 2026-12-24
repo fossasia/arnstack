@@ -386,7 +386,7 @@ Review this diff. Pages start at 1 and the API offset counts rows. Trace what th
 
 With 20 rows per page, page 1 starts at offset 0 in both versions. A first-page test passes. Page 2 should start at offset 20, but the changed version sends 1. On a stable dataset of at least 40 rows, the second page repeats 19 rows from the first.
 
-Run this example with Node.js. The first assertion passes and the second fails. Restore the multiplication by `limit` and run it again. Both should pass.
+Save this example as `example.cjs` and run `node example.cjs`. The first assertion passes and the second fails. Restore the multiplication by `limit` and run it again. Both should pass.
 
 ```js
 const assert = require('node:assert/strict')
@@ -432,7 +432,7 @@ To list available skills without installing them, run the following in a termina
 npx --yes skills@1.11.0 add https://fossasia.github.io/arnstack/ --list
 ```
 
-Use the [project review trial](https://fossasia.github.io/arnstack/#try) to install just one skill. For automated discovery, the [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) lists descriptions, relative ZIP URLs and SHA-256 digests. The [plain-text guide](https://fossasia.github.io/arnstack/llms.txt) links to each skill’s source. Check the required tools before choosing a workflow. For example, a chat with only an attached diff can review that diff, while running tests requires a working checkout and a shell.
+Use the [project review trial](https://fossasia.github.io/arnstack/#try) to install just one skill. For automated discovery, the [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) lists descriptions, relative ZIP URLs and SHA-256 digests. Each ZIP includes linked skills as supporting files under `references/related/` when needed. Only the selected skill is installed. The [plain-text guide](https://fossasia.github.io/arnstack/llms.txt) links to each skill’s source. Check the required tools before choosing a workflow. For example, a chat with only an attached diff can review that diff, while running tests requires a working checkout and a shell.
 
 ### Engineering and coordination
 

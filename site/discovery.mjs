@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { zipSync } from 'fflate'
 import { parse } from 'yaml'
 
@@ -26,10 +26,44 @@ function resources(root, prefix = '') {
   return files
 }
 
+// Keep exactly one SKILL.md. A linked skill is supporting material, not a
+// second installation. A Set also terminates cycles such as plan ↔ orchestrator.
+function standalone(name, catalog) {
+  const included = new Set([name])
+  const files = {}
+  const destination = (owner, path) => owner === name ? path :
+    'references/related/' + owner + '/' + (path === 'SKILL.md' ? 'instructions.md' : path)
+
+  for (const owner of included) {
+    for (const [path, [bytes, options]] of Object.entries(catalog.get(owner))) {
+      const output = destination(owner, path)
+      if (Object.hasOwn(files, output)) throw Error('Duplicate skill resource: ' + output)
+      if (!path.endsWith('.md')) {
+        files[output] = [bytes, options]
+        continue
+      }
+      const text = bytes.toString().replace(/\]\(([^#:)]+)(#[^)]*)?\)/g, (_, link, anchor = '') => {
+        const target = posix.join(owner, posix.dirname(path), link)
+        const [skill, ...parts] = target.split('/')
+        const file = parts.join('/')
+        if (!catalog.has(skill) || !Object.hasOwn(catalog.get(skill), file)) {
+          throw Error('Missing skill link in ' + owner + '/' + path + ': ' + link)
+        }
+        included.add(skill)
+        return '](' + posix.relative(posix.dirname(output), destination(skill, file)) + anchor + ')'
+      })
+      files[output] = [Buffer.from(text), options]
+    }
+  }
+  return files
+}
+
 export function buildDiscovery({ output, base, repo, pages }) {
   const dir = join(output, indexPath)
   mkdirSync(dir, { recursive: true })
-  const notices = { LICENSE: readFileSync('LICENSE'), 'NOTICE.md': readFileSync('NOTICE.md'), licenses: resources('licenses') }
+  const notice = read('NOTICE.md').replace(/\]\((skills|test)\//g, '](' + repo + '/blob/main/$1/')
+  const notices = { LICENSE: readFileSync('LICENSE'), 'NOTICE.md': Buffer.from(notice), licenses: resources('licenses') }
+  const catalog = new Map()
   const skills = readdirSync('skills', { withFileTypes: true }).filter(item => item.isDirectory() && !item.name.startsWith('.')).map(({ name }) => {
     const root = join('skills', name)
     const source = read(join(root, 'SKILL.md'))
@@ -37,11 +71,14 @@ export function buildDiscovery({ output, base, repo, pages }) {
     if (front?.name !== name || !/^[a-z0-9-]+$/.test(name) || !front.description?.trim()) {
       throw Error('Invalid skill metadata: ' + name)
     }
-    const archive = zipSync({ ...resources(root), ...notices }, { mtime: new Date(2000, 0, 1) })
+    catalog.set(name, resources(root))
+    return { name, description: front.description }
+  }).map(({ name, description }) => {
+    const archive = zipSync({ ...standalone(name, catalog), ...notices }, { mtime: new Date(2000, 0, 1) })
     const hash = createHash('sha256').update(archive).digest('hex')
     const url = name + '.zip'
     writeFileSync(join(dir, url), archive)
-    return { name, description: front.description, type: 'archive', url, digest: 'sha256:' + hash }
+    return { name, description, type: 'archive', url, digest: 'sha256:' + hash }
   })
   const index = { $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json', skills }
   writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 2) + '\n')
