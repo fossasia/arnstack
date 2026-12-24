@@ -35,7 +35,7 @@ The CLI adds one plan review for the whole goal and a `<phase>-review` and `<pha
 Creating issues is a publishing action. Track only with authorization:
 
 - `arnstack run --track github`, or `arnstack init --tracking github` as a standing project choice, authorizes creating and updating the epic and phase issues for this goal.
-- With no choice recorded, status shows `ask`. After plan review passes, ask once: "Track this as an epic with N phase issues on OWNER/REPO?" Record the answer with `flow track github` or `flow track off`.
+- Tracking defaults to off. If an older run shows `ask`, use `flow track off` unless tracking is authorized or the user explicitly requested a prompt. Honor an explicit interactive preference once after plan review.
 - Tracking never authorizes pushing, opening PRs or merging. Those follow the delivery workflow the user chose.
 
 When tracking is on:

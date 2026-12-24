@@ -20,7 +20,7 @@ function fixture(t, brief = '# Order form\nR1 one order. R2 retry. Confidential 
   write('brief.md', brief)
   const call = (command, input, error) => {
     const result = spawnSync(process.execPath, [cli, ...command.split(' ')], {
-      cwd, env, input: input && JSON.stringify(input), encoding: 'utf8', timeout: 10000,
+      cwd, env, input: input && JSON.stringify(input), encoding: 'utf8', timeout: command.includes('--host ') ? 180000 : 10000,
     })
     if (error) {
       assert.equal(result.status, 1, command)
@@ -107,6 +107,7 @@ test('budget, retry limit, dependency validation and stale attempts', t => {
   call('flow start api alpha')
   call('flow reject api 1 failure --tokens 100')
   assert.equal(state().paused, true)
+  call('resume --host /usr/bin/false')
   call('flow start api beta', null, /budget/)
   call('flow budget 200')
   call('flow start api beta')
@@ -124,6 +125,7 @@ test('host bridge passes a short instruction and keeps the goal after failure', 
   writeFileSync(host, '#!/bin/sh\ncat\n', { mode: 0o700 })
   const prompt = call('run brief.md --host ' + host)
   assert.match(prompt, /\$orchestrator/)
+  assert.equal(prompt.match(/Work unattended/g)?.length, 1)
   assert.ok(!prompt.includes('Confidential'))
   call('resume --host /usr/bin/false', null, /Host stopped/)
   assert.equal(state().phase, 'plan')
@@ -322,7 +324,7 @@ if (current.next.includes('api')) {
   process.exit(1)
 }
 const original = current.active[0]
-if (original.id !== 'api' || !original.request) process.exit(2)
+if (original.id !== 'api' || !original.request || original.status !== 'launching') process.exit(2)
 run('flow', 'attach', 'api', String(original.attempt), 'recovered')
 `, { mode: 0o700 })
   call('resume --host ' + host, null, /Host stopped/)
@@ -610,4 +612,44 @@ test('upgrade ignores obsolete revision flag after an unattached launch failure'
   call('flow reserve plan-review')
   assert.equal(state().active[0].attempt, 3)
   assert.equal(state().items.find(i => i.id === 'api').attempt, 1)
+})
+
+test('one CLI invocation continues through repair, fresh checks and delivery', t => {
+  const { call, temp } = fixture(t, 'R1 one order.')
+  const host = join(temp, 'step.mjs')
+  writeFileSync(host, `#!/usr/bin/env node
+import { orchestrate } from ${JSON.stringify(new URL('../skills/orchestrator/scripts/orchestrate.mjs', import.meta.url).href)}
+import { readFileSync, writeFileSync } from 'node:fs'
+const goal = readFileSync(0, 'utf8').match(/--goal ([a-z]+)/)[1]
+const flow = (args, data) => {
+  const input = ${JSON.stringify(join(temp, 'input.json'))}
+  if (data) writeFileSync(input, JSON.stringify(data))
+  return JSON.parse(orchestrate([...args.split(' '), '--goal', goal, '--compact', ...(data ? ['--file', input] : [])]))
+}
+const status = JSON.parse(orchestrate(['resume', '--goal', goal, '--json']))
+if (status.paused) throw Error('budget already reached')
+if (status.phase === 'plan') {
+  flow('flow plan', ${JSON.stringify({ ...spec, items: spec.items.slice(0, 1) })})
+} else if (status.phase === 'audit') {
+  if (status.items.find(i => i.id === 'api').attempt === 1) flow('flow reopen api')
+  else flow('flow audit', { R1: 'order persisted once' })
+} else if (status.phase === 'delivery') {
+  flow('flow finish local')
+} else if (status.active.length) {
+  const { id, attempt } = status.active[0]
+  flow('flow accept ' + id + ' ' + attempt + ' verified')
+} else {
+  const id = status.next[0]
+  const attempt = (status.items.find(i => i.id === id).attempt ?? 0) + 1
+  flow('flow start ' + id + ' session-' + id + '-' + attempt)
+  flow('flow report ' + id + ' ' + attempt + ' observed --tokens 1')
+}
+`, { mode: 0o700 })
+  const result = JSON.parse(call('run brief.md --budget 10 --host ' + host + ' --compact'))
+  assert.equal(result.phase, 'delivered')
+  assert.equal(result.accepted, 4)
+  assert.equal(result.reportedTokens, 7)
+  call('resume --host /usr/bin/false')
+  const paused = JSON.parse(call('run brief.md --goal limited --budget 1 --host ' + host + ' --compact'))
+  assert.equal(paused.paused, true)
 })

@@ -14,7 +14,7 @@ const choices = {
   mode: ['direct', 'team-lead', 'orchestrator'],
   effort: ['balanced', 'economy', 'thorough'],
   learning: ['private', 'review', 'off'],
-  tracking: ['ask', 'github', 'off'],
+  tracking: ['off', 'github', 'ask'],
 }
 const defaults = Object.fromEntries(Object.entries(choices).map(([key, options]) => [key, options[0]]))
 
@@ -224,7 +224,7 @@ function init(args) {
     return state.learning === 'private' ? refresh(root, state) : state
   }
   const state = preview ? configure(read(join(dir, 'project.json'))) : update(dir, 'project.json', configure)
-  return { root, mode: state.mode, learning: state.learning, effort: state.effort, tracking: state.tracking ?? 'ask', preview: !!preview,
+  return { root, mode: state.mode, learning: state.learning, effort: state.effort, tracking: state.tracking ?? defaults.tracking, preview: !!preview,
     sources: state.learning === 'off' ? [] : Object.keys(state.facts) }
 }
 

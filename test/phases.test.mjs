@@ -102,11 +102,16 @@ test('phases run one at a time, each with its own checks, issue and merged PR', 
   assert.equal(state().phase, 'delivered')
 })
 
-test('phased goals ask once about GitHub tracking and honor the project default', t => {
+test('phased goals default to silent local tracking and honor explicit project choices', t => {
   const { call, state } = fixture(t)
   call('run')
   call('flow plan', phased)
-  assert.equal(state().track, 'ask')
+  assert.equal(state().track, undefined)
+  assert.doesNotMatch(call('resume'), /ask:/)
+  call('init --tracking ask')
+  call('run --goal interactive')
+  call('flow plan --goal interactive', phased)
+  assert.equal(JSON.parse(call('status --goal interactive --compact')).track, 'ask')
   call('flow track epic https://github.com/o/r/issues/1', null, /Turn on tracking/)
   call('flow track off')
   assert.equal(state().track, undefined)
@@ -119,7 +124,7 @@ test('phased goals ask once about GitHub tracking and honor the project default'
 
 test('default local delivery advances through all phases and audits the entire checkout', t => {
   const { call, state, pass, cwd } = fixture(t)
-  call('run --track off')
+  call('run')
   call('flow plan', phased)
   for (const id of ['plan-review', 'schema', 'api', 'data-review']) pass(id)
   assert.deepEqual(state().next, ['data-test'])

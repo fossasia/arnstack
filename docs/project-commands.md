@@ -22,7 +22,7 @@ An explicit directory selects that folder, including a new folder or a subprojec
 | Mode | direct | team-lead, orchestrator |
 | Effort | balanced | economy, thorough |
 | Learning | private | review, off |
-| Tracking | ask | github, off |
+| Tracking | off | github, ask |
 
 Tracking decides whether a phased goal opens a GitHub epic with one sub-issue per phase. `github` gives standing authorization for those issue writes only.
 

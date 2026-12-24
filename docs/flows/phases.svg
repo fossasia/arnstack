@@ -26,7 +26,7 @@
 
   <rect x="143" y="196" width="554" height="78" rx="12" fill="#fff" stroke="#c5d4e2" stroke-width="1.5"/>
   <text x="420" y="229" class="heading">Open the epic and one issue per phase</text>
-  <text x="420" y="254" class="body">Only when tracking is authorized. Otherwise ask once.</text>
+  <text x="420" y="254" class="body">Skip tracking unless authorized.</text>
   <path class="wire" d="M420 274V309"/>
 
   <rect x="143" y="312" width="170" height="78" rx="12" fill="#fff" stroke="#c5d4e2" stroke-width="1.5"/>

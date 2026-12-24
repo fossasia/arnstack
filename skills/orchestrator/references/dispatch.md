@@ -12,7 +12,7 @@ Adapted from Orca's orchestration guide, coordinator loop, recovery and worker t
 
 ## Decisions
 
-Record an unresolved question with `flow ask ID KEY "question"`. Use a stable key. Answer from the user's existing direction whenever possible. Otherwise ask the user only for the missing decision. Keep unrelated tasks running. Use `flow answer ID KEY "answer"` and convey the answer through the host to any waiting session. Answers are immutable. Replaying the same answer is safe. An answer never approves a permission request.
+Record an unresolved question with `flow ask ID KEY "question"`. Use a stable key. Answer from the user's existing direction whenever possible. Use repository evidence and a reversible default for routine choices. Escalate only essential decisions with no safe default after exhausting independent work. Use `flow answer ID KEY "answer"` and convey the answer through the host to any waiting session. Answers are immutable. Replaying the same answer is safe. An answer never approves a permission request.
 
 If status marks a check stale, inspect the changed paths. Restore disposable test output only when safe. For real changes, settle the session, reject the stale result and repeat the check. A stale rejection does not count as a defect. Three consecutive stale rejections stop the check. A reservation cannot attach to changed files. Confirm termination before cancelling it.
 
