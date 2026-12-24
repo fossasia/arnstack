@@ -2,9 +2,29 @@
 
 24 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
 
+[Try a review](https://fossasia.github.io/arnstack/#try) · [Arnstack](https://fossasia.github.io/arnstack/) · [Quick start](https://fossasia.github.io/arnstack/quick-start/) · [Workflow diagrams](https://fossasia.github.io/arnstack/workflows/) · [CLI reference](https://fossasia.github.io/arnstack/commands/)
+
 [![Animated diagram: a BRD is planned in phases and checked by a fresh reviewer. Sub-agents build, the orchestrator verifies each report, fresh sessions review and test, and each phase ships as one pull request.](docs/explainer/brd-to-production.gif)](https://fossasia.github.io/arnstack/explainers/brd-to-production.html)
 
-[Arnstack](https://fossasia.github.io/arnstack/) · [Quick start](https://fossasia.github.io/arnstack/quick-start/) · [Workflow diagrams](https://fossasia.github.io/arnstack/workflows/) · [CLI reference](https://fossasia.github.io/arnstack/commands/)
+## Try a review on your last commit
+
+Pick a Git repo with a recent code change that you can share with your coding agent. From its root, with Node.js 22.20+ and npm, run this command and confirm the project path.
+
+```sh
+npx --yes arnstack@latest install --project --skill review --prefix arnstack-
+```
+
+This adds one skill, provider links and a lockfile to the project. Check `git status --short` before committing. It installs no global memory hooks. Your agent’s usual data policies still apply. [Privacy guide](https://fossasia.github.io/arnstack/privacy/)
+
+Restart your agent in that repo. Paste this in Codex, or use `/arnstack-review` in Claude Code.
+
+```text
+$arnstack-review Review the latest commit. Trace one changed behavior to a caller or test. Cite file and line, explain what could break and suggest one check I can run. If you find no defect, say so. Report only. Don’t edit files or post comments.
+```
+
+Open the cited line and try the suggested check. For example, if pagination changed, does page two still send the filters from page one?
+
+[What did it catch or miss?](https://github.com/fossasia/arnstack/issues/new?template=first-run.yml) A sentence is enough. If you’d use it again, you can [star Arnstack on GitHub](https://github.com/fossasia/arnstack).
 
 ## Install
 
@@ -15,7 +35,7 @@ npm install -g arnstack
 arnstack install --global
 ```
 
-Restart your agent session and try `$debug Fix issue #42 and add a regression test.` You can now switch repositories without reinstalling. Settings, private facts and progress stay separate.
+Restart your agent session and try `$debug Fix issue #42 and add a regression test.` You can now switch repositories without reinstalling. Settings and progress are tracked per project. Global memory can recall notes across projects.
 
 | Scope | What to run |
 |---|---|
@@ -39,7 +59,7 @@ arnstack recall "stripe webhook"                                        # search
 arnstack memory hooks status                                            # which agents are connected
 ```
 
-Everything stays in `~/.arnstack`. Secrets and `<private>` text are removed before saving. Opt out with `--no-memory`, `ARNSTACK_MEMORY=off` or `arnstack memory hooks uninstall`. [Details](https://fossasia.github.io/arnstack/privacy/#memory-across-projects-and-agents)
+Memory is stored in `~/.arnstack`. Recalled context goes to your agent. Keep secrets out of notes. Opt out with `--no-memory`, `ARNSTACK_MEMORY=off` or `arnstack memory hooks uninstall`. [Details](https://fossasia.github.io/arnstack/privacy/#memory-across-projects-and-agents)
 
 ## Skills
 

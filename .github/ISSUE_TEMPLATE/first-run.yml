@@ -1,0 +1,30 @@
+name: First run feedback
+description: Tell us what Arnstack caught, missed or made difficult.
+title: "[First run] "
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Leave out private code, repo names, paths, logs and secrets.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened?
+      description: One sentence is enough. If you got stuck, where did you stop?
+      placeholder: The review pointed to the right caller but suggested a test that doesn’t exist.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent and Arnstack version did you try?
+      placeholder: Codex, Arnstack 1.1.0
+  - type: dropdown
+    id: stage
+    attributes:
+      label: How far did you get?
+      options:
+        - Tried installing
+        - Installed but couldn’t start the skill
+        - Received a report
+        - Checked the result against my code
+        - Used the skill again

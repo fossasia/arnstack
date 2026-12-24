@@ -5,9 +5,38 @@ import { marked } from 'marked'
 const repo = 'https://github.com/fossasia/arnstack'
 const base = 'https://fossasia.github.io/arnstack/'
 const routes = {
-  'Quick start': 'quick-start', Architecture: 'architecture', 'Everyday workflows': 'workflows',
-  'Skill catalog': 'skills', 'Command reference': 'commands', 'Privacy and storage': 'privacy',
-  Troubleshooting: 'troubleshooting', 'Development and releases': 'development',
+  'Quick start': {
+    path: 'quick-start/', titleTag: 'Install Arnstack skills with npm',
+    description: 'Set up Arnstack for one repository or all your projects, run your first coding agent skill and update the CLI and skills.',
+  },
+  Architecture: {
+    path: 'architecture/', titleTag: 'Coding agent orchestration · Arnstack architecture',
+    description: 'Compare direct sessions, team leads and orchestrators. See how Arnstack assigns work to sub-agents and verifies their results.',
+  },
+  'Everyday workflows': {
+    path: 'workflows/', titleTag: 'Coding agent workflows for issues and PRs · Arnstack',
+    description: 'Follow Arnstack examples for triaging issues, building features from a requirements document, reviewing pull requests and recovering from failed checks.',
+  },
+  'Skill catalog': {
+    path: 'skills/', titleTag: 'Arnstack skill catalog for coding agents',
+    description: 'Choose an Arnstack skill for planning, debugging, testing, code review, GitHub delivery or handing work to another coding agent.',
+  },
+  'Command reference': {
+    path: 'commands/', titleTag: 'Arnstack CLI command reference',
+    description: 'Find Arnstack commands for project setup, resumable runs, interrupted assignments, model routing and context management.',
+  },
+  'Privacy and storage': {
+    path: 'privacy/', titleTag: 'Project memory, privacy and storage · Arnstack',
+    description: 'Learn where Arnstack stores project data, how agents share memory in a checkout and how to review repository facts before saving them.',
+  },
+  Troubleshooting: {
+    path: 'troubleshooting/', titleTag: 'Troubleshoot Arnstack installation and agent runs',
+    description: 'Fix missing skills and CLI commands, resolve project setup errors and diagnose blocked assignments or stale checks in Arnstack.',
+  },
+  'Development and releases': {
+    path: 'development/', titleTag: 'Arnstack development, testing and releases',
+    description: 'Run the Arnstack tests, check the npm package, build the documentation and learn how Release Please prepares GitHub and npm releases.',
+  },
 }
 const groups = { 0: 'Get started', 2: 'Using Arnstack', 5: 'Resources' }
 const slug = s => s.toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-')
@@ -18,12 +47,12 @@ const pages = sections.map(section => {
   const source = lines.join('\n')
   const headings = [...source.matchAll(/^### (.+)$/gm)].map(m => m[1])
   if (!Object.hasOwn(routes, title)) throw Error('Missing route for ' + title)
-  return { title, source, headings, path: routes[title] + '/' }
+  return { title, source, headings, ...routes[title] }
 })
 const output = '_site'
 rmSync(output, { recursive: true, force: true })
 mkdirSync(output)
-for (const file of ['style.css', 'guide.js', 'mark.svg']) copyFileSync('site/' + file, join(output, file))
+for (const file of ['style.css', 'guide.js', 'mark.svg', 'social.png']) copyFileSync('site/' + file, join(output, file))
 for (const family of ['inter', 'jetbrains-mono']) {
   const dir = join('node_modules', '@fontsource-variable', family)
   copyFileSync(join(dir, 'files', family + '-latin-wght-normal.woff2'), join(output, family + '.woff2'))
@@ -36,9 +65,48 @@ for (const file of readdirSync('docs/explainer')) {
 copyFileSync('licenses/portfolio.txt', join(output, 'portfolio-license.txt'))
 const github = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.18c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.45-2.31 1.19-3.12-.12-.29-.52-1.47.11-3.07 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.82 0c2.22-1.5 3.2-1.19 3.2-1.19.63 1.6.23 2.78.11 3.07.74.81 1.19 1.85 1.19 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16v3.02c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>'
 const home = {
-  title: 'Arnstack · Your software factory', headings: [], path: '', source: '',
-  description: 'The 24 skills I use to take software from issue to reviewed pull request with the coding agents I already use.',
+  titleTag: 'Arnstack · Coding agent skills and multi-agent orchestration', headings: [], path: '', source: '',
+  description: 'Use 24 open-source skills to plan, build, test and review pull requests with Codex, Claude Code, T3 Code and Antigravity.',
 }
+const image = base + 'social.png'
+const imageAlt = 'Arnstack skills for coding agents. The orchestrator connects planning, building, testing and review.'
+const attribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+function metadata(page) {
+  const url = base + page.path
+  const title = attribute(page.titleTag)
+  const description = attribute(page.description)
+  const structured = {
+    '@context': 'https://schema.org',
+    ...(page === home
+      ? { '@type': 'SoftwareSourceCode', name: 'Arnstack', codeRepository: repo, programmingLanguage: 'JavaScript' }
+      : { '@type': 'TechArticle', headline: page.titleTag, about: { '@id': base } }),
+    '@id': url, url, image, description: page.description,
+  }
+  return `<title>${title}</title>
+<meta name="description" content="${description}">
+<link rel="canonical" href="${url}">
+<meta property="og:site_name" content="Arnstack">
+<meta property="og:type" content="${page === home ? 'website' : 'article'}">
+<meta property="og:url" content="${url}">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta property="og:image" content="${image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${imageAlt}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${title}">
+<meta name="twitter:description" content="${description}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="${imageAlt}">
+<script type="application/ld+json">${JSON.stringify(structured).replaceAll('<', '\\u003c')}</script>`
+}
+
+writeFileSync(join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[home, ...pages].map(page => `  <url><loc>${base + page.path}</loc></url>`).join('\n')}
+</urlset>
+`)
 const landing = readFileSync('site/home.html', 'utf8')
   .replace('{{factory}}', () => readFileSync('site/factory.svg', 'utf8'))
   .replace('{{directory}}', pages.map(p => `<a href="./${p.path}">${p.title}<span>↗</span></a>`).join(''))
@@ -97,11 +165,9 @@ ${html}
   const markup = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${page === home ? heading : heading + " · Arnstack"}</title>
-<meta name="description" content="${page.description ?? heading + ' • A guide to Arnstack skills, workflows and private project context.'}">
+${metadata(page)}
 <script>try { document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark') } catch {}</script>
 <link rel="preload" href="${root}inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="canonical" href="${base + page.path}">
 <link rel="icon" href="${root}mark.svg"><link rel="stylesheet" href="${root}style.css">
 <script defer src="${root}guide.js"></script></head>
 <body${page === home ? ' class="front"' : ''}>

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import test from 'node:test'
+import test, { before } from 'node:test'
+
+const base = new URL('https://fossasia.github.io/arnstack/')
+let pages
+before(() => {
+  execFileSync(process.execPath, ['site/build.mjs'])
+  pages = readdirSync('_site', { recursive: true }).filter(path => path.endsWith('index.html'))
+})
 
 test('the README and generated guide resolve pages, diagrams and anchors under /arnstack/', () => {
-  execFileSync(process.execPath, ['site/build.mjs'])
-  const base = new URL('https://fossasia.github.io/arnstack/')
-  const pages = readdirSync('_site', { recursive: true }).filter(path => path.endsWith('index.html'))
   assert.equal(pages.length, 9)
   const home = readFileSync('_site/index.html', 'utf8')
   assert.match(home, /Your software<br><em>factory/)
@@ -36,7 +40,47 @@ test('the README and generated guide resolve pages, diagrams and anchors under /
       check(new URL(ref, new URL(path, base)), path)
     }
   }
-  for (const [, ref] of readFileSync('README.md', 'utf8').matchAll(/\]\((https:\/\/angarkar\.tech\/[^)]+)\)/g)) {
+  const readme = readFileSync('README.md', 'utf8')
+  assert.ok(readme.includes('](' + base.href + ')'))
+  for (const [, ref] of readme.matchAll(/\]\((https:\/\/[^)]+)\)/g)) {
     check(new URL(ref), 'README.md')
   }
+})
+
+test('the sitemap, social cards and structured data match the published pages', () => {
+  const urls = pages.map(path => new URL(path.replace(/index\.html$/, ''), base).href)
+  const sitemap = readFileSync('_site/sitemap.xml', 'utf8')
+  const listed = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1])
+  assert.deepEqual(listed.sort(), urls.toSorted())
+  const image = readFileSync('_site/social.png')
+  assert.equal(image.toString('hex', 0, 8), '89504e470d0a1a0a')
+  assert.equal(image.readUInt32BE(16), 1200)
+  assert.equal(image.readUInt32BE(20), 630)
+  const titles = new Set()
+  const descriptions = new Set()
+  for (const [index, path] of pages.entries()) {
+    const html = readFileSync('_site/' + path, 'utf8')
+    const url = urls[index]
+    const title = html.match(/<title>([^<]+)<\/title>/)[1]
+    const meta = Object.fromEntries([...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]+)"/g)]
+      .map(([, key, value]) => [key, value]))
+    assert.match(title, /Arnstack/)
+    assert.ok(meta.description)
+    titles.add(title)
+    descriptions.add(meta.description)
+    assert.ok(html.includes('<link rel="canonical" href="' + url + '">'))
+    assert.equal(meta['og:url'], url)
+    assert.equal(meta['twitter:card'], 'summary_large_image')
+    for (const prefix of ['og:', 'twitter:']) {
+      assert.equal(meta[prefix + 'title'], title)
+      assert.equal(meta[prefix + 'description'], meta.description)
+      assert.equal(meta[prefix + 'image'], base.href + 'social.png')
+      assert.ok(meta[prefix + 'image:alt'])
+    }
+    const data = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1])
+    assert.equal(data.url, url)
+    assert.equal(data['@type'], url === base.href ? 'SoftwareSourceCode' : 'TechArticle')
+  }
+  assert.equal(titles.size, pages.length)
+  assert.equal(descriptions.size, pages.length)
 })
