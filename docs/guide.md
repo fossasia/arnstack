@@ -367,9 +367,76 @@ Arnstack keeps both final checks in managed runs. [Crew's original review proced
 
 Ask `$handoff` to summarize the goal, decisions, current state and remaining work. In the next session use `$takeover` with the handoff, branch or PR. For a managed run, use `arnstack resume` in the same checkout. Check which tasks are still running before assigning replacements.
 
+## AI code review for regressions
+
+How do you get a coding agent to catch a regression before you merge? Ask it to follow a changed value into a caller, show an input that breaks the old contract, and give you a test you can run. Arnstack’s [review skill](../skills/review/SKILL.md) turns that request into a reusable, read-only review for Codex, Claude Code and other agents that support skills.
+
+### Try a review without installing anything
+
+Here’s a small JavaScript change. The orders page starts at page 1. Its API expects an offset measured in rows. Paste the example and prompt into a chat to see whether your agent can find a concrete failure.
+
+```diff
+ function listOrders(page, limit) {
+-  return fetchOrders({ offset: (page - 1) * limit, limit })
++  return fetchOrders({ offset: page - 1, limit })
+ }
+```
+
+```text
+Review this diff. Pages start at 1 and the API offset counts rows. Trace what the caller sends for two consecutive pages. Give me one failing input, the expected and actual values, and one test to keep. Only report what the diff supports.
+```
+
+### Check the finding
+
+With 20 rows per page, page 1 starts at offset 0 in both versions. A first-page test passes. Page 2 should start at offset 20, but the changed version sends 1. On a stable dataset of at least 40 rows, the second page repeats 19 rows from the first.
+
+Save this example as `example.cjs` and run `node example.cjs`. The first assertion passes and the second fails. Restore the multiplication by `limit` and run it again. Both should pass.
+
+```js
+const assert = require('node:assert/strict')
+const fetchOrders = options => options
+function listOrders(page, limit) {
+  return fetchOrders({ offset: page - 1, limit })
+}
+assert.equal(listOrders(1, 20).offset, 0)
+assert.equal(listOrders(2, 20).offset, 20)
+```
+
+### Use it on your next change
+
+For one small diff, the prompt above may be enough. If you review changes across repositories, [install just the review skill](https://fossasia.github.io/arnstack/#try) or [use it in ChatGPT](#use-arnstack-with-chatgpt). Ask your agent to inspect a real caller and the existing tests.
+
+```text
+$review Review my last commit for regressions. Trace a changed value into a caller. Cite the relevant lines and give me a check I can run. If you can’t verify a claim, say what’s missing. Don’t edit files or post comments.
+```
+
+A chat that only sees a diff cannot verify the rest of the repository. Supply the relevant files or work with an agent that has repository access. Ask for a [debugging workflow](#fix-an-issue-and-open-a-pr) if you want to reproduce and fix a confirmed issue.
+
+[Report what the review caught or missed](https://github.com/fossasia/arnstack/issues/new?template=first-run.yml) without including private code. If you’d use it again, [star Arnstack on GitHub](https://github.com/fossasia/arnstack).
+
 ## Skill catalog
 
 Each name links to the instructions the agent reads. These are **chat skills**. For example, use `$debug` in chat rather than typing `arnstack debug` in a shell.
+
+### Use Arnstack with ChatGPT
+
+For a one-off review, give ChatGPT a diff you can share and the [review instructions](../skills/review/SKILL.md) with their [checklist](../skills/review/references/checklist.md). Try this prompt.
+
+```text
+Review this diff using Arnstack’s review checklist. Trace one changed behavior to a caller or test. Cite the line that supports each finding. If you need another file, ask for it. Report only.
+```
+
+If your workspace [supports skill uploads](https://help.openai.com/en/articles/20001066-skills-in-chatgpt), [download the review skill](https://fossasia.github.io/arnstack/.well-known/agent-skills/review.zip) and inspect the instructions and checklist. In ChatGPT, open **Skills → Add → Upload from your computer**. After installation, ask for an Arnstack review and supply the diff. The skill does not grant access to private repositories.
+
+### Discover skills from a coding agent
+
+To list available skills without installing them, run the following in a terminal with Node.js 22.20+ and npm.
+
+```sh
+npx --yes skills@1.11.0 add https://fossasia.github.io/arnstack/ --list
+```
+
+Use the [project review trial](https://fossasia.github.io/arnstack/#try) to install just one skill. For automated discovery, the [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) lists descriptions, relative ZIP URLs and SHA-256 digests. Each ZIP includes linked skills as supporting files under `references/related/` when needed. Only the selected skill is installed. Your host still needs the tools and permissions required by the workflow, such as GitHub access for pull requests and Antigravity for Gemini reviews. The [plain-text guide](https://fossasia.github.io/arnstack/llms.txt) links to each skill’s source. Check the required tools before choosing a workflow. For example, a chat with only an attached diff can review that diff, while running tests requires a working checkout and a shell.
 
 ### Engineering and coordination
 

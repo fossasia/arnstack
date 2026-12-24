@@ -31,13 +31,13 @@ merge it.
    interactions. Delete temporary repro tests unless they clear the repo's
    testing bar.
 3. **Get feedback:** Rebase onto the latest target branch, rerun affected
-   checks and use `agy-loop` to verify changes.
-4. **Open the PR:** Use `file-pr`, including its free CodeRabbit check,
+   checks and use [`agy-loop`](../agy-loop/SKILL.md) to verify changes.
+4. **Open the PR:** Use [`file-pr`](../file-pr/SKILL.md), including its free CodeRabbit check,
    and open a real PR
    (not a draft) with a short problem/fix summary, a Verification note
    (`Tests kept: none` is fine), and your model/harness blurb. Attach
    screenshots when they help and you have a way to upload them.
-5. **Babysit to ready:** Once the PR is filed, use `babysit-pr`
+5. **Babysit to ready:** Once the PR is filed, use [`babysit-pr`](../babysit-pr/SKILL.md)
    (`watch_pull_request` in T3 Code) to monitor CI and review bots. Prove any
    fixes before pushing.
 6. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date

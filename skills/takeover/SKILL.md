@@ -41,7 +41,7 @@ If the work will be squashed, preserve human author/co-author credit in the
 merge commit too, using verified identities rather than guessed emails. Model
 attribution is not a substitute for contributor credit.
 
-Use `modernise` to update the continuation against its intended base and
+Use [`modernise`](../modernise/SKILL.md) to update the continuation against its intended base and
 current architecture. Rework what is necessary to finish the same goal, not
 unrelated features. Simplify the implementation without dropping intended
 behavior or surfaces. Recheck the source PR too: it may have improved while
@@ -51,8 +51,8 @@ Independently verify the original failure and realistic workflows, following
 repository guidance and permissions. Green mocked tests do not prove the user
 experience works. State what remains unverified.
 
-When the requested finish includes a PR, use `file-pr` to file or update it,
-then `babysit-pr` rather than stopping at creation. Use `leaving-pr-comments`
+When the requested finish includes a PR, use [`file-pr`](../file-pr/SKILL.md) to file or update it,
+then [`babysit-pr`](../babysit-pr/SKILL.md) rather than stopping at creation. Use [`leaving-pr-comments`](../leaving-pr-comments/SKILL.md)
 for replies. Merge or close the original PR only when authorized.
 
 Report what you inherited, what you changed, how you verified it, how credit

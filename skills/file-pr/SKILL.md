@@ -50,7 +50,7 @@ Verify each one is real before acting, then handle it by size:
   valid and in scope for the user.
 - An open issue or PR already covers it only partly: do not duplicate it. Add a
   comment with the missing cases or newly found evidence, using the
-  `leaving-pr-comments` skill.
+  [`leaving-pr-comments`](../leaving-pr-comments/SKILL.md) skill.
 
 Never bundle a large unrelated fix into the current PR. Link any issues or PRs
 raised this way in the description and final summary. Drop anything you cannot
@@ -103,7 +103,7 @@ secrets and private details.
 Open a real PR rather than a draft so review bots run. If `gh pr create` fails
 because the GraphQL rate limit is used up, open it through REST with
 `gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`. If the user also asked
-to babysit it, continue with the `babysit-pr` skill.
+to babysit it, continue with the [`babysit-pr`](../babysit-pr/SKILL.md) skill.
 
 Do not post a follow-up PR comment unless it serves the user's request. When a
-comment is needed, use the `leaving-pr-comments` skill.
+comment is needed, use the [`leaving-pr-comments`](../leaving-pr-comments/SKILL.md) skill.

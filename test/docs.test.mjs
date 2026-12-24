@@ -1,6 +1,11 @@
+import { tmpdir } from 'node:os'
+import { join, relative, posix } from 'node:path'
+import { createHash } from 'node:crypto'
+import { unzipSync } from 'fflate'
+import { resolveSource } from 'skills'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import test, { before } from 'node:test'
 
 const base = new URL('https://fossasia.github.io/arnstack/')
@@ -11,7 +16,7 @@ before(() => {
 })
 
 test('the README and generated guide resolve pages, diagrams and anchors under /arnstack/', () => {
-  assert.equal(pages.length, 9)
+  assert.equal(pages.length, 10)
   const home = readFileSync('_site/index.html', 'utf8')
   assert.match(home, /Your software<br><em>factory/)
   assert.doesNotMatch(home, /npm install -g/)
@@ -83,4 +88,96 @@ test('the sitemap, social cards and structured data match the published pages', 
   }
   assert.equal(titles.size, pages.length)
   assert.equal(descriptions.size, pages.length)
+})
+
+test('the Skills client can discover every bundled skill under the Pages subpath', async t => {
+  const root = '_site/.well-known/agent-skills/'
+  const index = JSON.parse(readFileSync(root + 'index.json', 'utf8'))
+  const guide = readFileSync('_site/llms.txt', 'utf8')
+  const names = readdirSync('skills', { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort()
+  assert.deepEqual(index.skills.map(s => s.name).sort(), names)
+  for (const { name, url, digest, description } of index.skills) {
+    assert.equal(url, name + '.zip')
+    assert.ok(guide.includes('/skills/' + name + '/SKILL.md): ' + description))
+    const bytes = readFileSync(root + url)
+    assert.equal(digest, 'sha256:' + createHash('sha256').update(bytes).digest('hex'))
+    const files = unzipSync(bytes)
+    for (const path of ['LICENSE', 'NOTICE.md', 'licenses/kirocrew.txt']) assert.ok(files[path]?.length)
+    const src = 'skills/' + name + '/'
+    for (const path of readdirSync(src, { recursive: true, withFileTypes: true })) {
+      if (!path.isFile() || path.name.startsWith('.') || path.name.endsWith('.pyc')) continue
+      const file = join(path.parentPath, path.name)
+      const key = relative(src, file).replaceAll('\\', '/')
+      assert.ok(files[key], file)
+      if (!key.endsWith('.md')) assert.ok(readFileSync(file).equals(files[key]), file)
+    }
+    assert.deepEqual(Object.keys(files).filter(f => posix.basename(f) === 'SKILL.md'), ['SKILL.md'])
+    // Map archive paths back to the source tree, including transitive dependencies.
+    const original = path => path.startsWith('references/related/')
+      ? path.slice('references/related/'.length).replace(/^([^/]+)\/instructions\.md$/, '$1/SKILL.md')
+      : name + '/' + path
+    const canonical = (text, path, toSource) => text.replace(/\]\(([^)]+)\)/g, (match, link) => {
+      if (/^https?:|^#/.test(link)) return match
+      const [target, ...fragment] = link.split('#')
+      const resolved = posix.join(posix.dirname(path), target)
+      return '](' + [toSource(resolved), ...fragment].join('#') + ')'
+    })
+    for (const [path, contents] of Object.entries(files)) {
+      if (!path.endsWith('.md')) continue
+      const markdown = Buffer.from(contents).toString()
+      if (path !== 'NOTICE.md') {
+        const sourcePath = original(path)
+        const source = readFileSync(join('skills', sourcePath), 'utf8')
+        assert.equal(canonical(markdown, path, original), canonical(source, sourcePath, p => p), name + '/' + path)
+      }
+      for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
+        if (/^https?:/.test(link)) continue
+        const [target, anchor] = link.split('#')
+        const resolved = target ? posix.join(posix.dirname(path), target) : path
+        assert.ok(files[resolved], name + '/' + path + ' links to missing ' + link)
+        if (anchor) {
+          const headings = Buffer.from(files[resolved]).toString().match(/^#+ .+$/gm) ?? []
+          assert.ok(headings.some(h => h.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === anchor), link)
+        }
+      }
+    }
+    const delivery = ['full-stop', 'full-send', 'orchestrator', 'plan'].includes(name)
+    if (delivery) assert.ok(files['references/related/agy-loop/instructions.md'], name)
+    if (name === 'takeover') assert.ok(files['references/related/modernise/instructions.md'])
+    if (delivery || name === 'takeover') {
+      assert.ok(files['references/related/babysit-pr/scripts/pr-wait'], name)
+      assert.ok(files['references/related/file-pr/scripts/coderabbit.mjs'])
+      assert.ok(files['references/related/leaving-pr-comments/instructions.md'])
+    }
+  }
+
+  // Exercise real discovery and digest verification without network access.
+  t.mock.method(globalThis, 'fetch', async url => {
+    const href = String(url)
+    if (!href.startsWith(base.href + '.well-known/agent-skills/')) return new Response(null, { status: 404 })
+    const path = '_site/' + href.slice(base.href.length)
+    return new Response(readFileSync(path))
+  })
+  const source = await resolveSource(base.href)
+  try {
+    assert.equal(source.source.type, 'well-known')
+    assert.deepEqual(source.skills.map(s => s.name).sort(), names)
+  } finally {
+    await source.dispose()
+  }
+})
+
+test('the published review example reproduces the regression and verifies the fix', t => {
+  const example = readFileSync('docs/guide.md', 'utf8').split('## AI code review for regressions')[1].split('## Skill catalog')[0]
+  const code = example.match(/```js\n([\s\S]*?)\n```/)[1]
+  assert.ok(example.includes('`node example.cjs`'))
+  const cwd = mkdtempSync(join(tmpdir(), 'arnstack-example-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
+  const run = source => {
+    writeFileSync(join(cwd, 'example.cjs'), source)
+    execFileSync(process.execPath, ['example.cjs'], { cwd, stdio: 'pipe' })
+  }
+  assert.throws(() => run(code), /1 !== 20/)
+  run(code.replace('offset: page - 1', 'offset: (page - 1) * limit'))
 })
