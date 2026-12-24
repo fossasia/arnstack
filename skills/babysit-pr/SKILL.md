@@ -48,7 +48,7 @@ when GraphQL is low.
   configuration and the PR's checks or review requests to decide which are
   expected.
 - Dismiss false positives or low-value asks with a written reason and resolve
-  the thread (`leaving-pr-comments`).
+  the thread ([`leaving-pr-comments`](../leaving-pr-comments/SKILL.md)).
 - Before pushing a review fix, check sibling paths for the same failure
   and batch related corrections into one verified push.
 - Keep the PR small: prove each fix, keep a permanent test only if it clears

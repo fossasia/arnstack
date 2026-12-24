@@ -8,7 +8,7 @@ metadata:
 
 # Full Send
 
-If the user also asked for work-later, use that workflow and its fork-only stopping point.
+If the user also asked for [work-later](../work-later/SKILL.md), use that workflow and its fork-only stopping point.
 
 Complete the task end-to-end unattended, from current state to a merged PR.
 Only assume this autonomy when the user explicitly says "full send".
@@ -33,13 +33,13 @@ Only assume this autonomy when the user explicitly says "full send".
    interactions. Delete temporary repro tests unless they clear the repo's
    testing bar.
 3. **Get feedback:** Rebase onto the latest target branch, rerun affected
-   checks and use `agy-loop` to verify changes.
-4. **Open the PR:** Use `file-pr`, including its free CodeRabbit check,
+   checks and use [`agy-loop`](../agy-loop/SKILL.md) to verify changes.
+4. **Open the PR:** Use [`file-pr`](../file-pr/SKILL.md), including its free CodeRabbit check,
    and open a real PR
    (not a draft) with a short problem/fix summary, a Verification note
    (`Tests kept: none` is fine), and your model/harness blurb. Attach
    screenshots when they help and you have a way to upload them.
-5. **Babysit to green:** Once the PR is filed, use `babysit-pr`
+5. **Babysit to green:** Once the PR is filed, use [`babysit-pr`](../babysit-pr/SKILL.md)
    (`watch_pull_request` in T3 Code) to stay active through CI and review bots.
    Prove any fixes before pushing.
 6. **Merge:** When the merge gate passes, merge via the repo's normal method
@@ -52,7 +52,7 @@ Only assume this autonomy when the user explicitly says "full send".
 All true on the latest commit:
 
 - Proof covers every change in the diff.
-- Antigravity review covers the current behavior diff. Repeat `agy-loop` after changes to behavior.
+- Antigravity review covers the current behavior diff. Repeat [`agy-loop`](../agy-loop/SKILL.md) after changes to behavior.
 - Required checks are green and review bots finished (each finding fixed or
   dismissed with a reason; ignore bot "needs human review" stamps if confident).
 - No human review still requests changes.

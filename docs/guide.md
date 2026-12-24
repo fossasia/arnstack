@@ -432,7 +432,7 @@ To list available skills without installing them, run the following in a termina
 npx --yes skills@1.11.0 add https://fossasia.github.io/arnstack/ --list
 ```
 
-Use the [project review trial](https://fossasia.github.io/arnstack/#try) to install just one skill. For automated discovery, the [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) lists descriptions, relative ZIP URLs and SHA-256 digests. Each ZIP includes linked skills as supporting files under `references/related/` when needed. Only the selected skill is installed. The [plain-text guide](https://fossasia.github.io/arnstack/llms.txt) links to each skill’s source. Check the required tools before choosing a workflow. For example, a chat with only an attached diff can review that diff, while running tests requires a working checkout and a shell.
+Use the [project review trial](https://fossasia.github.io/arnstack/#try) to install just one skill. For automated discovery, the [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) lists descriptions, relative ZIP URLs and SHA-256 digests. Each ZIP includes linked skills as supporting files under `references/related/` when needed. Only the selected skill is installed. Your host still needs the tools and permissions required by the workflow, such as GitHub access for pull requests and Antigravity for Gemini reviews. The [plain-text guide](https://fossasia.github.io/arnstack/llms.txt) links to each skill’s source. Check the required tools before choosing a workflow. For example, a chat with only an attached diff can review that diff, while running tests requires a working checkout and a shell.
 
 ### Engineering and coordination
 

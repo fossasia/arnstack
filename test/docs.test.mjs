@@ -128,7 +128,11 @@ test('the Skills client can discover every bundled skill under the Pages subpath
         }
       }
     }
-    if (name === 'orchestrator' || name === 'plan') {
+    const delivery = ['full-stop', 'full-send', 'orchestrator', 'plan'].includes(name)
+    if (delivery) assert.ok(files['references/related/agy-loop/instructions.md'], name)
+    if (name === 'takeover') assert.ok(files['references/related/modernise/instructions.md'])
+    if (delivery || name === 'takeover') {
+      assert.ok(files['references/related/babysit-pr/scripts/pr-wait'], name)
       assert.ok(files['references/related/file-pr/scripts/coderabbit.mjs'])
       assert.ok(files['references/related/leaving-pr-comments/instructions.md'])
     }
