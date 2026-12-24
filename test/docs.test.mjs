@@ -109,15 +109,28 @@ test('the Skills client can discover every bundled skill under the Pages subpath
       const file = join(path.parentPath, path.name)
       const key = relative(src, file).replaceAll('\\', '/')
       assert.ok(files[key], file)
-      if (key.endsWith('.md')) {
-        const prose = text => text.replace(/\]\([^)]*\)/g, ']')
-        assert.equal(prose(Buffer.from(files[key]).toString()), prose(readFileSync(file, 'utf8')), file)
-      } else assert.ok(readFileSync(file).equals(files[key]), file)
+      if (!key.endsWith('.md')) assert.ok(readFileSync(file).equals(files[key]), file)
     }
     assert.deepEqual(Object.keys(files).filter(f => posix.basename(f) === 'SKILL.md'), ['SKILL.md'])
+    // Map archive paths back to the source tree, including transitive dependencies.
+    const original = path => path.startsWith('references/related/')
+      ? path.slice('references/related/'.length).replace(/^([^/]+)\/instructions\.md$/, '$1/SKILL.md')
+      : name + '/' + path
+    const canonical = (text, path, toSource) => text.replace(/\]\(([^)]+)\)/g, (match, link) => {
+      if (/^https?:|^#/.test(link)) return match
+      const [target, ...fragment] = link.split('#')
+      const resolved = posix.join(posix.dirname(path), target)
+      return '](' + [toSource(resolved), ...fragment].join('#') + ')'
+    })
     for (const [path, contents] of Object.entries(files)) {
       if (!path.endsWith('.md')) continue
-      for (const [, link] of Buffer.from(contents).toString().matchAll(/\]\(([^)]+)\)/g)) {
+      const markdown = Buffer.from(contents).toString()
+      if (path !== 'NOTICE.md') {
+        const sourcePath = original(path)
+        const source = readFileSync(join('skills', sourcePath), 'utf8')
+        assert.equal(canonical(markdown, path, original), canonical(source, sourcePath, p => p), name + '/' + path)
+      }
+      for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
         if (/^https?:|^#/.test(link)) continue
         const [target, anchor] = link.split('#')
         const resolved = posix.join(posix.dirname(path), target)
