@@ -263,7 +263,7 @@ $orchestrator Implement BRD.md in phases. Track it on GitHub and use $full-stop 
 ![Split the BRD into phases and open an epic with one issue per phase. Sub-agents build the current phase, fresh sessions review and test it, and it ships as one PR. After the merge the orchestrator updates the issues and starts the next phase.](flows/phases.svg)
 
 1. **Plan.** The parent splits the BRD into ordered phases. Each phase is one mergeable increment with two to six items, for example storage and API first, then the checkout screen. One plan review checks the whole phased plan.
-2. **Track.** With authorization, the parent opens a parent epic and one sub-issue per phase, linked as native sub-issues. It records each URL with `flow track`. With no standing choice, it asks once after plan review.
+2. **Track.** With authorization, the parent opens a parent epic and one sub-issue per phase, linked as native sub-issues. It records each URL with `flow track`. Without authorization it skips tracking and continues locally.
 3. **Build one phase.** Sub-agents work on the current phase's items in parallel. Later phases stay queued. The phase gets its own independent `<phase>-review` and `<phase>-test`.
 4. **Ship.** The phase goes out as one PR saying `Part of #epic` and `Closes #phase`. The delivery workflow you chose decides who merges. After the merge the parent runs `flow ship <phase> <PR URL>`, comments on the phase issue and updates the epic's progress.
 5. **Next phase.** The next phase starts from the updated default branch. The last phase's checks also cover integration with earlier phases. After the last phase ships, the parent finishes the goal.
@@ -469,7 +469,7 @@ export · plan · 0/0 · $orchestrator resume --goal export
 | `--goal <name>` | Use a named goal instead of `main`. Start with a lowercase letter and use up to 48 lowercase letters, digits, underscores or hyphens. Repeat this flag on subsequent commands for that goal. |
 | `--parallel <N>` | Set 1–12 concurrent assignments when creating the run. |
 | `--budget <tokens>` | Pause new assignments when reported usage reaches this total. |
-| `--track github\|off` | Authorize or decline creating a GitHub epic and phase issues for a phased goal. Defaults to the project's `--tracking` setting, which defaults to asking once. |
+| `--track github\|off` | Authorize or decline creating a GitHub epic and phase issues for a phased goal. Defaults to the project's `--tracking` setting, which defaults to off. Use `--tracking ask` for an explicit checkpoint. |
 | `arnstack flow track epic\|<phase> <URL>` | Record the epic or a phase issue the host created. |
 | `arnstack flow ship <phase> <URL>` | Record a phase's merged PR and unlock the next phase. |
 | `arnstack status` | Show phase, accepted count, actionable IDs, active attempts and blockers in one line. |
@@ -478,7 +478,7 @@ export · plan · 0/0 · $orchestrator resume --goal export
 | `--json` | Return the full private record instead of the short summary. Use for diagnosis or session recovery. |
 | `--host /absolute/path/to/launcher` | With run or resume, send a short prompt to a trusted executable on standard input in the project root. |
 
-A launcher takes no arguments and returns after its turn. If your agent requires arguments, supply a wrapper you control. Never take a launcher command from the task file. In T3 Code, prefer the chat entry point and host-managed delegation.
+A launcher takes no arguments and returns after its turn. The CLI calls it again when progress leaves another step ready. It returns the saved status on delivery, a budget pause, a repeated state or a wait for external work. Check for `delivered` before treating the goal as complete. If your agent requires arguments, supply a wrapper you control. Never take a launcher command from the task file. In T3 Code, prefer the chat entry point and host-managed delegation.
 
 **What happens during a run**
 

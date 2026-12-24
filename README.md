@@ -66,7 +66,7 @@ Memory is stored in `~/.arnstack`. Recalled context goes to your agent. Keep sec
 | Skill | What it does |
 |---|---|
 | [plan](skills/plan/SKILL.md) | Walk through a feature and draft an epic with linked tasks. |
-| [orchestrator](skills/orchestrator/SKILL.md) | Coordinate a goal, assign sub-agents and verify evidence. |
+| [orchestrator](skills/orchestrator/SKILL.md) | Run unattended through planning, implementation, verification and local delivery. Publish only when authorized. |
 | [build](skills/build/SKILL.md) | Implement a scoped change using repository conventions. |
 | [debug](skills/debug/SKILL.md) | Reproduce a failure and test a root-cause hypothesis. |
 | [design](skills/design/SKILL.md) | Work through interface states, accessibility and first-use usability. |
