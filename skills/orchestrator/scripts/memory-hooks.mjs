@@ -145,12 +145,12 @@ export function transcriptSummary(path, maxBytes = 4 * 1024 * 1024) {
 // Event handling
 
 function target(input, config) {
-  const { project, settings, disabled } = scopeFor(input.cwd, config)
   let cwd = input.cwd
   if (config.excludePaths?.length) {
     try { cwd = realpathSync(cwd) } catch { /* Keep the supplied path for missing directories. */ }
   }
   if (excluded(cwd, config)) return null
+  const { project, settings, disabled } = scopeFor(input.cwd, config)
   if (project && !disabled) return { project, dir: project.dir, review: settings?.learning === 'review' }
   if (project && disabled) return { project: null, dir: null, disabled: true }
   return { project: null, dir: globalDir() }
@@ -186,7 +186,7 @@ function promptNote(prompt, where, config) {
   const line = prompt.trim()
   if (!config.autoNotes || where.review || line.length > config.maxPromptChars ||
       /[\r\n?]|[.!]\s|<|\[private\]/i.test(line) || redact(line) !== line) return
-  const global = /^(?:across all projects|in all projects|in every project|globally)[,:]?\s+|\s+(?:across all projects|in all projects|in every project)[.!]?$/i
+  const global = /^(?:across all projects|in all projects|in every project|globally)[,:]?\s+|\s+(?:across all projects|in all projects|in every project|globally)[.!]?$/i
   const text = line.replace(/^(?:please\s+)?remember(?:\s+that)?[,:]?\s+/i, '')
   const explicit = text !== line
   const scope = global.test(text) ? 'global' : 'project'
