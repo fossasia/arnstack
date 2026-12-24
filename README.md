@@ -6,6 +6,8 @@
 
 [![Animated diagram: a BRD is planned in phases and checked by a fresh reviewer. Sub-agents build, the orchestrator verifies each report, fresh sessions review and test, and each phase ships as one pull request.](docs/explainer/brd-to-production.gif)](https://fossasia.github.io/arnstack/explainers/brd-to-production.html)
 
+[Try a sample code review](https://fossasia.github.io/arnstack/ai-code-review/) · [Use with ChatGPT](https://fossasia.github.io/arnstack/skills/#use-arnstack-with-chatgpt) · [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) · [Plain-text guide](https://fossasia.github.io/arnstack/llms.txt)
+
 ## Try a review on your last commit
 
 Pick a Git repo with a recent code change that you can share with your coding agent. From its root, with Node.js 22.20+ and npm, run this command and confirm the project path.

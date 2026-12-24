@@ -29,6 +29,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+          include-hidden-files: true  # Publish .well-known/agent-skills/
 
   deploy:
     needs: build

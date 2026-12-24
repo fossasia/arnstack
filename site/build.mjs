@@ -1,5 +1,6 @@
 import { readFileSync, mkdirSync, writeFileSync, copyFileSync, rmSync, existsSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
+import { buildDiscovery } from './discovery.mjs'
 import { marked } from 'marked'
 
 const repo = 'https://github.com/fossasia/arnstack'
@@ -16,6 +17,10 @@ const routes = {
   'Everyday workflows': {
     path: 'workflows/', titleTag: 'Coding agent workflows for issues and PRs · Arnstack',
     description: 'Follow Arnstack examples for triaging issues, building features from a requirements document, reviewing pull requests and recovering from failed checks.',
+  },
+  'AI code review for regressions': {
+    path: 'ai-code-review/', titleTag: 'How to catch regressions with AI code review · Arnstack',
+    description: 'Try a read-only code review prompt with a JavaScript pagination bug. Check the result with a runnable test, then review your own diff with Arnstack.',
   },
   'Skill catalog': {
     path: 'skills/', titleTag: 'Arnstack skill catalog for coding agents',
@@ -38,7 +43,7 @@ const routes = {
     description: 'Run the Arnstack tests, check the npm package, build the documentation and learn how Release Please prepares GitHub and npm releases.',
   },
 }
-const groups = { 0: 'Get started', 2: 'Using Arnstack', 5: 'Resources' }
+const groups = { 0: 'Get started', 2: 'Using Arnstack', 6: 'Resources' }
 const slug = s => s.toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-')
 const sections = readFileSync('docs/guide.md', 'utf8').split(/^## /m).slice(1)
 if (sections.length !== Object.keys(routes).length) throw Error('Update the page routes for the guide sections')
@@ -84,6 +89,7 @@ function metadata(page) {
   }
   return `<title>${title}</title>
 <meta name="description" content="${description}">
+<link rel="alternate" type="text/plain" title="Arnstack documentation index" href="${base}llms.txt">
 <link rel="canonical" href="${url}">
 <meta property="og:site_name" content="Arnstack">
 <meta property="og:type" content="${page === home ? 'website' : 'article'}">
@@ -107,6 +113,7 @@ writeFileSync(join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"
 ${[home, ...pages].map(page => `  <url><loc>${base + page.path}</loc></url>`).join('\n')}
 </urlset>
 `)
+buildDiscovery({ output, base, repo, pages })
 const landing = readFileSync('site/home.html', 'utf8')
   .replace('{{factory}}', () => readFileSync('site/factory.svg', 'utf8'))
   .replace('{{directory}}', pages.map(p => `<a href="./${p.path}">${p.title}<span>↗</span></a>`).join(''))
@@ -154,7 +161,7 @@ for (const [i, page] of [...pages, home].entries()) {
   const content = page === home ? landing : `<div class="layout">
 <nav aria-label="Documentation"><details open><summary>Browse documentation</summary>${nav}</details></nav>
 <main><article>
-<div class="kicker">ARNSTACK &nbsp; / &nbsp; ${i<2?'GET STARTED':i<5?'USING ARNSTACK':'RESOURCES'}</div>
+<div class="kicker">ARNSTACK &nbsp; / &nbsp; ${i<2?'GET STARTED':i<6?'USING ARNSTACK':'RESOURCES'}</div>
 <h1 id="${slug(heading)}">${heading}</h1>
 ${html}
 </article>
