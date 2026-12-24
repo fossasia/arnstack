@@ -131,9 +131,9 @@ test('the Skills client can discover every bundled skill under the Pages subpath
         assert.equal(canonical(markdown, path, original), canonical(source, sourcePath, p => p), name + '/' + path)
       }
       for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
-        if (/^https?:|^#/.test(link)) continue
+        if (/^https?:/.test(link)) continue
         const [target, anchor] = link.split('#')
-        const resolved = posix.join(posix.dirname(path), target)
+        const resolved = target ? posix.join(posix.dirname(path), target) : path
         assert.ok(files[resolved], name + '/' + path + ' links to missing ' + link)
         if (anchor) {
           const headings = Buffer.from(files[resolved]).toString().match(/^#+ .+$/gm) ?? []
