@@ -86,3 +86,34 @@ if (choices) {
   select(buttons[0])
   choices.hidden = false
 }
+
+const skill = document.querySelector('#chat-skill')
+if (skill) {
+  const prompt = document.querySelector('#chat-prompt')
+  const copy = document.querySelector('#chat-copy')
+  const status = document.querySelector('#chat-status')
+  const download = document.querySelector('#chat-download')
+  function showPrompt() {
+    prompt.value = skill.selectedOptions[0].dataset.prompt
+    prompt.scrollTop = 0
+    download.href = './one/arnstack-' + skill.value + '.zip'
+    download.textContent = skill.value + ' only ↓'
+    status.textContent = ''
+  }
+  skill.onchange = showPrompt
+  showPrompt()
+  skill.disabled = false
+  copy.hidden = false
+  copy.onclick = async () => {
+    const text = prompt.value
+    try {
+      await navigator.clipboard.writeText(text)
+      if (text === prompt.value) status.textContent = 'Copied'
+    } catch {
+      if (text !== prompt.value) return
+      prompt.focus()
+      prompt.select()
+      status.textContent = 'Prompt selected. Use Copy on your device.'
+    }
+  }
+}
