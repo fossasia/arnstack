@@ -1,0 +1,49 @@
+name: Check skills
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/check-skills.yml'
+      - 'site/**'
+      - 'docs/**'
+      - 'skills/**'
+      - 'licenses/**'
+      - 'test/docs.test.mjs'
+      - 'package*.json'
+      - 'README.md'
+      - 'NOTICE.md'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-skills-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run the suite and build the guide
+        run: |
+          node --check bin/arnstack.mjs
+          node --test --test-concurrency=3 test/*.test.mjs
+      - name: Check prompts and downloads in Chrome
+        run: node site/check-chat.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arnstack-chat-skills
+          path: _site/skills/**/*.zip
+          if-no-files-found: error
+          retention-days: 7
