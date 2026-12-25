@@ -1,0 +1,37 @@
+version: 1
+parallel: 2
+retries: 1
+timeoutMs: 600000
+provider: codex
+reviewer: claude
+tests:
+  - [node, --test]
+tasks:
+  - id: positive
+    prompt: >-
+      In positive.mjs export positive(n), true only for positive safe integers.
+      Add positive.test.mjs with node:test, including invalid numbers and strings.
+  - id: offset
+    after: [positive]
+    priority: 80
+    provider: claude
+    reviewer: codex
+    prompt: >-
+      In offset.mjs export offset(page, size). Use positive(n) from positive.mjs
+      to validate both inputs. Return the zero-based offset for a one-based page.
+      Throw RangeError for invalid inputs or an unsafe result. Add offset.test.mjs
+      with node:test, including page 2 at size 20 and an overflow case.
+  - id: limit
+    after: [positive]
+    priority: 60
+    prompt: >-
+      In limit.mjs export limit(size = 20). Use positive(n) from positive.mjs
+      to validate the input. Throw RangeError for invalid sizes and cap at 100.
+      Add limit.test.mjs with node:test covering the default, cap and invalid sizes.
+  - id: paginate
+    after: [offset, limit]
+    prompt: >-
+      In paginate.mjs export paginate(rows, page, size) using the named exports
+      limit from limit.mjs and offset from offset.mjs. Return a fresh page of rows
+      using the capped size for both offset and length. Add paginate.test.mjs
+      with node:test for capped and default sizes, frozen input and an empty page.
