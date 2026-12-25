@@ -182,3 +182,21 @@ article iframe[data-explainer]{margin:26px 0}
   .choices:not([hidden]){gap:4px}
   .actions a,.choices button{font-size:13px;padding:9px 10px}
 }
+
+/* Skill catalog */
+#use-arnstack-with-chatgpt{display:block;scroll-margin-top:70px}
+[data-chat]{margin:20px 0;padding:clamp(14px,3vw,22px);border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:14px}
+.chat-row{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+.chat-row label,.chat-row a{font-weight:550}
+#chat-skill,#chat-prompt{min-width:0;border:1px solid var(--line);border-radius:7px;color:inherit;background:var(--secondary)}
+#chat-skill{font:16px var(--mono);padding:9px;flex:auto;max-width:100%}
+#chat-copy{font-weight:550;padding:10px 16px;color:var(--card);background:var(--ink)}
+#chat-copy:hover{opacity:.85}
+#chat-prompt{display:block;resize:vertical;width:100%;padding:12px 14px;margin:16px 0;font:14px/1.55 var(--mono)}
+#chat-status{color:var(--muted);margin-left:auto}
+.chat-install{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+.chat-install .chat-row{margin-top:6px}
+@media(max-width:480px){
+  #chat-copy{width:100%}
+  #chat-status:not(:empty){width:100%}
+}

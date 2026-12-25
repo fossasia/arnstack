@@ -6,7 +6,9 @@
 
 [![Animated diagram: a BRD is planned in phases and checked by a fresh reviewer. Sub-agents build, the orchestrator verifies each report, fresh sessions review and test, and each phase ships as one pull request.](docs/explainer/brd-to-production.gif)](https://fossasia.github.io/arnstack/explainers/brd-to-production.html)
 
-[Try a sample code review](https://fossasia.github.io/arnstack/ai-code-review/) · [Use with ChatGPT](https://fossasia.github.io/arnstack/skills/#use-arnstack-with-chatgpt) · [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) · [Plain-text guide](https://fossasia.github.io/arnstack/llms.txt)
+[Try a sample code review](https://fossasia.github.io/arnstack/ai-code-review/) · [Use in ChatGPT or Claude](https://fossasia.github.io/arnstack/skills/#use-arnstack-with-chatgpt) · [Agent Skills index](https://fossasia.github.io/arnstack/.well-known/agent-skills/index.json) · [Plain-text guide](https://fossasia.github.io/arnstack/llms.txt)
+
+**Using ChatGPT or Claude?** [Pick a skill](https://fossasia.github.io/arnstack/skills/#use-arnstack-with-chatgpt-and-claude) and paste its prompt in chat, or install all 24 chat skills from one plugin ZIP if your account supports uploads. Attach a diff and ask “Use Arnstack review to find regressions and suggest a test.” No terminal is required. The plugin adds instructions only. Your chat still needs access to the files or tools the task requires.
 
 ## Try a review on your last commit
 

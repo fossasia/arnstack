@@ -3,12 +3,15 @@ import { join, relative, posix } from 'node:path'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
 import { resolveSource } from 'skills'
+import { parse } from 'yaml'
+import { chatSkills } from '../site/chat-prompts.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import test, { before } from 'node:test'
 
 const base = new URL('https://fossasia.github.io/arnstack/')
+const names = readdirSync('skills', { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort()
 let pages
 before(() => {
   execFileSync(process.execPath, ['site/build.mjs'])
@@ -90,11 +93,23 @@ test('the sitemap, social cards and structured data match the published pages', 
   assert.equal(descriptions.size, pages.length)
 })
 
+function checkArchiveLinks(files, path, markdown, name) {
+  for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
+    if (/^https?:/.test(link)) continue
+    const [target, anchor] = link.split('#')
+    const resolved = target ? posix.join(posix.dirname(path), target) : path
+    assert.ok(files[resolved], name + '/' + path + ' links to missing ' + link)
+    if (anchor) {
+      const headings = Buffer.from(files[resolved]).toString().match(/^#+ .+$/gm) ?? []
+      assert.ok(headings.some(h => h.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === anchor), link)
+    }
+  }
+}
+
 test('the Skills client can discover every bundled skill under the Pages subpath', async t => {
   const root = '_site/.well-known/agent-skills/'
   const index = JSON.parse(readFileSync(root + 'index.json', 'utf8'))
   const guide = readFileSync('_site/llms.txt', 'utf8')
-  const names = readdirSync('skills', { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort()
   assert.deepEqual(index.skills.map(s => s.name).sort(), names)
   for (const { name, url, digest, description } of index.skills) {
     assert.equal(url, name + '.zip')
@@ -130,16 +145,7 @@ test('the Skills client can discover every bundled skill under the Pages subpath
         const source = readFileSync(join('skills', sourcePath), 'utf8')
         assert.equal(canonical(markdown, path, original), canonical(source, sourcePath, p => p), name + '/' + path)
       }
-      for (const [, link] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
-        if (/^https?:/.test(link)) continue
-        const [target, anchor] = link.split('#')
-        const resolved = target ? posix.join(posix.dirname(path), target) : path
-        assert.ok(files[resolved], name + '/' + path + ' links to missing ' + link)
-        if (anchor) {
-          const headings = Buffer.from(files[resolved]).toString().match(/^#+ .+$/gm) ?? []
-          assert.ok(headings.some(h => h.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === anchor), link)
-        }
-      }
+      checkArchiveLinks(files, path, markdown, name)
     }
     const delivery = ['full-stop', 'full-send', 'orchestrator', 'plan'].includes(name)
     if (delivery) assert.ok(files['references/related/agy-loop/instructions.md'], name)
@@ -165,6 +171,116 @@ test('the Skills client can discover every bundled skill under the Pages subpath
   } finally {
     await source.dispose()
   }
+})
+
+function checkChatInstructions(text, name) {
+  assert.ok(text.includes(chatSkills[name].steps), name + ' missing procedure')
+  assert.ok(text.includes(chatSkills[name].example), name + ' missing example')
+  assert.match(text, /evidence and authorized tools/i, name)
+  assert.match(text, /approval before .*external write/i, name)
+}
+
+test('the ChatGPT and Claude plugins include the same complete set of chat skills and licenses', () => {
+  assert.equal(names.length, 24)
+  assert.deepEqual(Object.keys(chatSkills).sort(), names)
+  const chatgpt = unzipSync(readFileSync('_site/skills/arnstack-chatgpt.zip'))
+  const claude = unzipSync(readFileSync('_site/skills/arnstack-claude.zip'))
+  const portable = JSON.parse(Buffer.from(chatgpt['plugin.json']).toString())
+  const plugin = JSON.parse(Buffer.from(claude['.claude-plugin/plugin.json']).toString())
+  assert.equal(portable.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json')
+  assert.match(plugin.displayName, /Arnstack/i)
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+  for (const manifest of [portable, plugin]) {
+    assert.equal(manifest.name, pkg.name)
+    assert.equal(manifest.version, pkg.version)
+    assert.ok(manifest.description?.trim())
+  }
+  const licenses = readdirSync('licenses').map(file => 'licenses/' + file)
+  const expected = names.map(name => 'skills/' + name + '/SKILL.md').sort()
+  for (const [platform, files] of Object.entries({ chatgpt, claude })) {
+    const paths = Object.keys(files)
+    assert.deepEqual(paths.filter(p => posix.basename(p) === 'SKILL.md').sort(), expected)
+    assert.ok(files['NOTICE.md']?.length)
+    assert.ok(files['README.md']?.length)
+    for (const path of ['LICENSE', 'skills/review/references/checklist.md', ...licenses]) {
+      assert.ok(files[path] && readFileSync(path).equals(files[path]), platform + '/' + path)
+    }
+    for (const path of paths) {
+      assert.doesNotMatch(path, /(?:^|\/)scripts\//)
+      if (path === '.claude-plugin/icon.png') {
+        assert.equal(platform, 'claude')
+        assert.ok(readFileSync('site/plugin-icon.png').equals(files[path]))
+      } else {
+        assert.match(path, /(?:\/|^LICENSE|\.(?:md|txt|json))$/, platform + '/' + path)
+      }
+      if (path.endsWith('.md')) checkArchiveLinks(files, path, Buffer.from(files[path]).toString(), platform)
+    }
+  }
+  for (const name of names) {
+    const path = 'skills/' + name + '/SKILL.md'
+    const source = Buffer.from(chatgpt[path]).toString()
+    assert.equal(Buffer.from(claude[path]).toString(), source, path)
+    const parts = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/)
+    assert.ok(parts, path + ' needs YAML front matter and instructions')
+    const metadata = parse(parts[1])
+    assert.equal(metadata.name, name)
+    assert.match(metadata.description, /Arnstack/i)
+    assert.ok(metadata.description.length <= 1024, path)
+    checkChatInstructions(parts[2], name)
+  }
+})
+
+test('individual chat uploads contain one namespaced folder, its instructions, references and licenses', () => {
+  const root = '_site/skills/one/'
+  const plugin = unzipSync(readFileSync('_site/skills/arnstack-chatgpt.zip'))
+  assert.deepEqual(readdirSync(root).sort(), names.map(name => 'arnstack-' + name + '.zip').sort())
+  for (const name of names) {
+    const single = 'arnstack-' + name
+    const files = unzipSync(readFileSync(root + single + '.zip'))
+    const paths = Object.keys(files)
+    const main = single + '/SKILL.md'
+    assert.ok(paths.every(path => path.startsWith(single + '/')), single)
+    assert.deepEqual(paths.filter(path => path.endsWith('/SKILL.md')), [main])
+    const text = Buffer.from(files[main]).toString()
+    assert.equal(parse(text.split('---')[1]).name, single)
+    checkChatInstructions(text, name)
+    for (const path of paths) {
+      if (path.endsWith('.md')) checkArchiveLinks(files, path, Buffer.from(files[path]).toString(), name)
+      if (path === main || path.endsWith('/')) continue
+      const local = path.slice(single.length + 1)
+      const original = local.startsWith('references/') ? 'skills/' + name + '/' + local : local
+      assert.deepEqual(files[path], plugin[original], path)
+    }
+    assert.ok(files[single + '/NOTICE.md'] && files[single + '/LICENSE'])
+  }
+})
+
+test('the Skills page offers both plugin downloads and a prompt for every skill', () => {
+  const html = readFileSync('_site/skills/index.html', 'utf8')
+  for (const platform of ['chatgpt', 'claude']) {
+    assert.ok(html.includes('href="./arnstack-' + platform + '.zip"'), platform)
+  }
+  assert.ok(html.includes('href="./one/arnstack-review.zip"'))
+  const picker = html.match(/<select\b[^>]*\bid="chat-skill"[^>]*>([\s\S]*?)<\/select>/)
+  assert.ok(picker, 'missing chat skill picker')
+  const options = [...picker[1].matchAll(/<option\b[^>]*>/g)].map(([tag]) => ({
+    name: tag.match(/\bvalue="([^"]+)"/)?.[1],
+    prompt: tag.match(/\bdata-prompt="([^"]+)"/)?.[1],
+    selected: /\sselected(?:\s|=|>)/.test(tag.replace(/"[^"]*"/g, '')),
+  }))
+  assert.deepEqual(options.map(option => option.name).sort(), names)
+  for (const { name, prompt } of options) {
+    assert.ok(prompt, name + ' missing prompt')
+    checkChatInstructions(prompt.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&amp;', '&'), name)
+  }
+  const selected = options.find(option => option.selected) ?? options[0]
+  assert.equal(selected.name, 'review')
+  const prompt = html.match(/<textarea\b[^>]*\bid="chat-prompt"[^>]*>([\s\S]*?)<\/textarea>/)
+  assert.equal(prompt?.[1], selected.prompt)
+  assert.match(html, /<button\b[^>]*\bid="chat-copy"/)
+  const guide = readFileSync('_site/guide.js', 'utf8')
+  for (const id of ['#chat-skill', '#chat-prompt', '#chat-copy']) assert.ok(guide.includes(id), id)
+  assert.match(guide, /clipboard\.writeText\(\w+(?:\.value)?\)/)
 })
 
 test('the published review example reproduces the regression and verifies the fix', t => {

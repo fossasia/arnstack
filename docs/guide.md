@@ -404,7 +404,7 @@ assert.equal(listOrders(2, 20).offset, 20)
 
 ### Use it on your next change
 
-For one small diff, the prompt above may be enough. If you review changes across repositories, [install just the review skill](https://fossasia.github.io/arnstack/#try) or [use it in ChatGPT](#use-arnstack-with-chatgpt). Ask your agent to inspect a real caller and the existing tests.
+For one small diff, the prompt above may be enough. If you review changes across repositories, [install just the review skill](https://fossasia.github.io/arnstack/#try) or [use it in ChatGPT or Claude](#use-arnstack-with-chatgpt-and-claude). Ask your agent to inspect a real caller and the existing tests.
 
 ```text
 $review Review my last commit for regressions. Trace a changed value into a caller. Cite the relevant lines and give me a check I can run. If you can’t verify a claim, say what’s missing. Don’t edit files or post comments.
@@ -416,17 +416,28 @@ A chat that only sees a diff cannot verify the rest of the repository. Supply th
 
 ## Skill catalog
 
-Each name links to the instructions the agent reads. These are **chat skills**. For example, use `$debug` in chat rather than typing `arnstack debug` in a shell.
+In a coding agent, use a skill such as `$debug` in chat. Each name in the tables below links to the instructions the agent reads.
 
-### Use Arnstack with ChatGPT
+<span id="use-arnstack-with-chatgpt"></span>
 
-For a one-off review, give ChatGPT a diff you can share and the [review instructions](../skills/review/SKILL.md) with their [checklist](../skills/review/references/checklist.md). Try this prompt.
+### Use Arnstack with ChatGPT and Claude
 
-```text
-Review this diff using Arnstack’s review checklist. Trace one changed behavior to a caller or test. Cite the line that supports each finding. If you need another file, ask for it. Report only.
-```
+**For one conversation**, [choose a skill](https://fossasia.github.io/arnstack/skills/#use-arnstack-with-chatgpt-and-claude), copy the prompt and paste it into a new chat. Attach only the files or logs you want to share. Remove credentials and private data first. Opening a chat sends no prompt or code.
 
-If your workspace [supports skill uploads](https://help.openai.com/en/articles/20001066-skills-in-chatgpt), [download the review skill](https://fossasia.github.io/arnstack/.well-known/agent-skills/review.zip) and inspect the instructions and checklist. In ChatGPT, open **Skills → Add → Upload from your computer**. After installation, ask for an Arnstack review and supply the diff. The skill does not grant access to private repositories.
+<!-- chat-picker -->
+
+**To install all 24 skills**, download and inspect the plugin ZIP for your app. If your account allows uploads, install it once from the web interface.
+
+- **ChatGPT** — Open [Plugins](https://chatgpt.com/plugins), choose **Add ZIP file** and select `arnstack-chatgpt.zip`. [ChatGPT plugin help](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt)
+- **Claude** — Open [Plugins](https://claude.ai/customize/plugins), choose **Add → Upload plugin** and select `arnstack-claude.zip`. [Claude plugin help](https://claude.com/docs/plugins/build)
+
+**To install one skill**, choose it above and download the “only” ZIP. For example, `arnstack-review.zip` contains a single skill called `arnstack-review`. In [ChatGPT](https://help.openai.com/en/articles/20001066-skills-in-chatgpt), use **Plugins → Skills → Add → Upload from your computer**. In [Claude](https://claude.com/docs/skills/how-to), use **Skills → Add → Upload skill**. If uploads are unavailable, use the prompt instead.
+
+Start a new chat with the plugin or skill enabled. Try “Use Arnstack review to check this diff for regressions. Cite the affected line and suggest a test. Report only.” Paste the [sample diff](#try-a-review-without-installing-anything) or attach a change you can share.
+
+To check the fix independently, start a fresh chat and provide the corrected diff and test output. The full plugin includes **verify**, so you can ask “Use Arnstack verify to check the fix.” If you only copied the review prompt or installed `arnstack-review.zip`, choose **verify** in the picker and paste its prompt into the new chat or install `arnstack-verify.zip` first.
+
+The chat editions use shorter instructions. The review ZIP and both plugins include the full review checklist. Downloads include no executable scripts, credentials or connectors. A skill cannot grant repository access, run a local queue or start background workers by itself. Without the relevant tools, expect a plan, draft patch or assessment of the evidence you supplied. Check any proposed action before authorizing it.
 
 ### Discover skills from a coding agent
 
@@ -830,7 +841,9 @@ To update an npm install, run `npm install -g arnstack@latest` (or use `npx --ye
 
 Edit `docs/guide.md` and the templates in `site/`. Run `npm run docs:build` to generate `_site/` locally. When a change merges into `main`, the [Pages workflow](../.github/workflows/pages.yml) builds the guide, checks links and publishes the generated artifact directly to GitHub Pages.
 
-The animations live in `docs/explainer/`. Each explainer is a scene file (`brd-to-production.js`, `issue-triage.js`) on the shared `engine.js` and `engine.css`. After editing one, record its README animation again with `npm i --no-save playwright-core` and `node site/record.mjs brd-to-production`. The recorder needs Python with Pillow.
+Chat prompts live in `site/chat-prompts.mjs`. Keep one entry per skill. The site build checks the catalog and generates the prompt picker, both plugin ZIPs and namespaced single-skill ZIPs under `_site/skills/`. Run `node --test test/docs.test.mjs` to check the build and all archives. With Chrome installed, run `node site/check-chat.mjs` after the build to exercise the picker, clipboard and downloads. Set `CHROME_PATH` to use a specific Chromium executable. Before release, try the sample review in a fresh chat with each plugin enabled and confirm the response identifies the incorrect offset for page two.
+
+The animations live in `docs/explainer/`. Each explainer is a scene file (`brd-to-production.js`, `issue-triage.js`) on the shared `engine.js` and `engine.css`. After editing one, record its README animation again with `node site/record.mjs brd-to-production`. The recorder needs Python with Pillow.
 
 Releases are managed with [Release Please](../release-please-config.json) in the [publish workflow](../.github/workflows/publish.yml). Use [Conventional Commits](https://www.conventionalcommits.org/) in PR titles or commit messages (`fix:` for a patch bump, `feat:` for a minor bump, `feat!:` for a major bump; `docs:`, `chore:`, and `ci:` do not trigger a release). As commits land on `main`, Release Please maintains one rolling Release PR that updates `package.json`, `package-lock.json`, `.release-please-manifest.json`, and `CHANGELOG.md`. Merging that Release PR creates the `v<version>` tag and GitHub Release, then tests and publishes to npm with provenance via GitHub Actions trusted publishing. To force a specific version, include a `Release-As: <version>` footer in a commit message. You can still dispatch the workflow manually on an existing `v<version>` tag (`gh workflow run publish.yml --ref v<version>`) to verify and publish that exact tag.
 

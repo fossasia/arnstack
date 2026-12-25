@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { zipSync } from 'fflate'
 import { parse } from 'yaml'
+import { buildChat } from './chat.mjs'
 
 const indexPath = '.well-known/agent-skills'
 const read = path => readFileSync(path, 'utf8')
@@ -80,6 +81,7 @@ export function buildDiscovery({ output, base, repo, pages }) {
     writeFileSync(join(dir, url), archive)
     return { name, description, type: 'archive', url, digest: 'sha256:' + hash }
   })
+  buildChat({ output, catalog, notices })
   const index = { $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json', skills }
   writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 2) + '\n')
 
@@ -89,6 +91,7 @@ export function buildDiscovery({ output, base, repo, pages }) {
     'Use review for a read-only assessment, debug for a reproducible failure, and orchestrator for a multi-step brief. A skill grants no repository access or permission to publish. Some workflows need a CLI or host tools.', '',
     '## Start here', '',
     '- [Try a review](' + base + '#try): Install one project skill and check its findings.',
+    '- [ChatGPT and Claude](' + base + 'skills/#use-arnstack-with-chatgpt): Copy a prompt or download a chat plugin.',
     '- [Agent Skills index](' + base + indexPath + '/index.json): Downloadable skills with SHA-256 digests.',
     '- [Source and licenses](' + repo + ')', '',
     '## Documentation', '',

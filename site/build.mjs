@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync, writeFileSync, copyFileSync, rmSync, existsSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { buildDiscovery } from './discovery.mjs'
+import { chatPicker } from './chat.mjs'
 import { marked } from 'marked'
 
 const repo = 'https://github.com/fossasia/arnstack'
@@ -23,8 +24,8 @@ const routes = {
     description: 'Try a read-only code review prompt with a JavaScript pagination bug. Check the result with a runnable test, then review your own diff with Arnstack.',
   },
   'Skill catalog': {
-    path: 'skills/', titleTag: 'Arnstack skill catalog for coding agents',
-    description: 'Choose an Arnstack skill for planning, debugging, testing, code review, GitHub delivery or handing work to another coding agent.',
+    path: 'skills/', titleTag: 'Arnstack skills for ChatGPT, Claude and coding agents',
+    description: 'Copy an Arnstack prompt or download all 24 skills for ChatGPT or Claude. Plan, debug, test and review code in chat or a coding agent.',
   },
   'Command reference': {
     path: 'commands/', titleTag: 'Arnstack CLI command reference',
@@ -155,6 +156,7 @@ for (const [i, page] of [...pages, home].entries()) {
       // An image that already links to a page, such as an animation, keeps its link.
       return anchor ? anchor.replace('<a ', '<a class="diagram" ') + img : '<a class="diagram" href="' + root + file + '">' + img + '</a>'
     })
+    .replace('<!-- chat-picker -->', () => chatPicker(attribute))
     .replaceAll('<table>', '<div class="table"><table>').replaceAll('</table>', '</table></div>')
   const arrow = (n, label) => pages[n] ? '<a href="' + link(pages[n]) + '"><small>' + label + '</small>' + pages[n].title + '</a>' : '<span></span>'
   const heading = page.title
