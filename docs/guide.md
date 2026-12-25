@@ -433,7 +433,9 @@ In a coding agent, use a skill such as `$debug` in chat. Each name in the tables
 
 **To install one skill**, choose it above and download the “only” ZIP. For example, `arnstack-review.zip` contains a single skill called `arnstack-review`. In [ChatGPT](https://help.openai.com/en/articles/20001066-skills-in-chatgpt), use **Plugins → Skills → Add → Upload from your computer**. In [Claude](https://claude.com/docs/skills/how-to), use **Skills → Add → Upload skill**. If uploads are unavailable, use the prompt instead.
 
-Start a new chat with the plugin or skill enabled. Try “Use Arnstack review to check this diff for regressions. Cite the affected line and suggest a test. Report only.” Paste the [sample diff](#try-a-review-without-installing-anything) or attach a change you can share. To check the fix independently, start a fresh chat with the new diff and test output and ask for Arnstack verify.
+Start a new chat with the plugin or skill enabled. Try “Use Arnstack review to check this diff for regressions. Cite the affected line and suggest a test. Report only.” Paste the [sample diff](#try-a-review-without-installing-anything) or attach a change you can share.
+
+To check the fix independently, start a fresh chat and provide the corrected diff and test output. The full plugin includes **verify**, so you can ask “Use Arnstack verify to check the fix.” If you only copied the review prompt or installed `arnstack-review.zip`, choose **verify** in the picker and paste its prompt into the new chat or install `arnstack-verify.zip` first.
 
 The chat editions use shorter instructions. The review ZIP and both plugins include the full review checklist. Downloads include no executable scripts, credentials or connectors. A skill cannot grant repository access, run a local queue or start background workers by itself. Without the relevant tools, expect a plan, draft patch or assessment of the evidence you supplied. Check any proposed action before authorizing it.
 
