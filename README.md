@@ -103,6 +103,12 @@ Memory is stored in `~/.arnstack`. Recalled context goes to your agent. Keep sec
 | Review sub-agent | Independently checks the plan or diff and reports findings. |
 | Test sub-agent | Exercises the integrated result and reports evidence. |
 
+## Run a backlog from the terminal
+
+Use [Arnstack Queue](docs/queue.md) to assign YAML or JSON tasks to Codex and Claude Code. Each attempt gets a private Git worktree, regression tests and a fresh reviewer. Dependencies start only after their prerequisites pass. Results stay in local branches for inspection. Existing `run` and `flow` workflows still use your host.
+
+From this checkout with Node.js 22.20+, Git and a POSIX shell, run `npm ci --ignore-scripts` and `node docs/queue-demo.mjs` for an offline [pagination example](docs/queue/pagination.yaml). It uses scripted provider responses and real Git and Node tests. For live work, review the provider access and every test command before approval. Tests execute generated code with your OS permissions. Isolate untrusted projects in a disposable environment.
+
 ## Connect repositories
 
 [Arnstack Connect](docs/connect.md) shares contracts, examples and dependency information through a local catalog or a [self-hosted registry](docs/connect-deploy/README.md). From the checkout after `npm ci`, run `node docs/connect-bank.mjs` to see three banking teams sync service metadata, check permissions, trace consumers, consult a team agent and roll back a client migration. The demo runs on loopback with disposable data. Run `node docs/connect-org.mjs` to index production and dev branches of four repositories side by side and check a promotion with `org drift`. For long-lived forks, [upstream sync](docs/connect-upstream.md) ports upstream commits with Git and hands an agent only the conflicting hunks.

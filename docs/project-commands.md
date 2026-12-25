@@ -26,7 +26,7 @@ An explicit directory selects that folder, including a new folder or a subprojec
 
 Tracking decides whether a phased goal opens a GitHub epic with one sub-issue per phase. `github` gives standing authorization for those issue writes only.
 
-Mode and effort are preferences for the agent. The CLI does not start sessions or enforce permissions. Use the host to authorize sub-agents. Use the [coordination instructions](../skills/orchestrator/SKILL.md) to select work.
+Mode and effort are preferences for the agent. The host starts sessions and enforces permissions for `run` and `flow`. Use the host to authorize sub-agents. Use the [coordination instructions](../skills/orchestrator/SKILL.md) to select work.
 
 ## Project intelligence
 
@@ -55,6 +55,10 @@ Use [the checkpoint procedure](../skills/orchestrator/references/checkpoints.md)
 Private data lives in `~/.arnstack/projects/<id>/`. The ID uses the canonical directory path and filesystem identity. Independent clones, linked worktrees and relocated folders get separate state. Back up private data before moving a project. The files are local JSON protected by filesystem permissions, with no encryption or sync. Keep sensitive material out of checkpoint text.
 
 The CLI uses an exclusive lock directory during each atomic update. After a crash, if a lock remains, confirm the writer has stopped before removing that specific empty lock directory. The CLI never clears another session's lock.
+
+## Run an explicit backlog
+
+[Arnstack Queue](queue.md) is a separate, opt-in executor for trusted YAML and JSON queues. Use `arnstack queue plan backlog.yaml` to inspect the dependency graph, providers, test arguments and commit before deciding whether to run it. Queue approvals and local results are independent of BRD goals and tracking settings.
 
 ## Orchestrate a BRD
 

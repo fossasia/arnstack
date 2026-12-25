@@ -10,7 +10,7 @@ import pkg from '../package.json' with { type: 'json' }
 
 const args = process.argv.slice(2)
 const memoryHook = args[0] === 'memory' && args[1] === 'hook'
-if (process.stderr.isTTY && !memoryHook && !process.env.CI && !process.env.NO_UPDATE_NOTIFIER) {
+if (process.stderr.isTTY && !memoryHook && args[0] !== 'queue' && !process.env.CI && !process.env.NO_UPDATE_NOTIFIER) {
   try {
     const { notifyUpdate } = await import('./update.mjs')
     await notifyUpdate(pkg.version)
@@ -31,6 +31,11 @@ arnstack run [file|-]  (defaults to BRD.md, - reads a private brief from stdin)
              [--precheck executable-path] (failure skips run before initialization)
              [--goal name] [--delivery local|pr] [--parallel N] [--budget tokens] [--host program]
 arnstack status | resume [--goal name] [--compact | --json]
+arnstack queue plan|doctor <file.yaml|file.json> [--json]
+arnstack queue run <file> [--approve fingerprint] [--json]
+arnstack queue list | status <run-id> [--watch | --json]
+arnstack queue resume <run-id> [--approve fingerprint] [--json]
+arnstack queue cleanup <run-id> --confirm <run-id> [--json]
 arnstack flow scope|audit [--file path]  (JSON keyed by requirement ID, defaults to stdin)
 arnstack flow plan|revise [--file path]  (plan JSON, defaults to stdin)
 arnstack flow gap <item-id> <requirement-id> "<condition>"
@@ -66,8 +71,11 @@ ${connectHelp}`)
 }
 
 try {
-  if (!memoryHook) await refreshMemoryRuntime()
-  if (args[0] === 'org' || args[0] === 'agent') {
+  if (!memoryHook && args[0] !== 'queue') await refreshMemoryRuntime()
+  if (args[0] === 'queue') {
+    const { queue } = await import('./queue/cli.mjs')
+    await queue(args.slice(1))
+  } else if (args[0] === 'org' || args[0] === 'agent') {
     const { connect } = await import('./connect/cli.mjs')
     const result = await connect(args)
     if (args[0] === 'org' && args[1] === 'check' && !result.allowed) process.exitCode = 1

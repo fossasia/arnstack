@@ -514,6 +514,12 @@ arnstack init --mode team-lead --effort balanced --learning private
 
 Effort sets the default concurrency for new managed runs. It does not select a model or change its reasoning settings. Older `conductor` mode values and skill install requests resolve to `orchestrator`. Use the new name in chat.
 
+### Local task queues
+
+Use [the queue guide](queue.md) for concurrent local execution with Codex and Claude Code. Run `arnstack queue plan backlog.yaml` to preview the assignments and tests, then `arnstack queue doctor backlog.yaml` to check installed CLI capabilities. After review, `arnstack queue run backlog.yaml` requests approval and launches isolated worktrees, verification and fresh review sessions. Tests run with your OS permissions. Use a disposable environment for untrusted code.
+
+Track progress with `arnstack queue list` and `arnstack queue status <run-id> --watch`. Resume interrupted work with `arnstack queue resume <run-id>`. This executor keeps its own private run history. It never publishes branches.
+
 ### Resumable runs
 
 A run records requirements, dependencies, assignments and outcomes for a goal. The source can be a short task file. A formal BRD is unnecessary. Try the following in a disposable project:
@@ -532,7 +538,7 @@ The initial status looks like this:
 export · plan · 0/0 · $orchestrator resume --goal export
 ```
 
-**Paste `$orchestrator resume --goal export` into your coding agent in the same folder.** The terminal command prepares the record. Without `--host`, the CLI never contacts a model. The agent reads the file, designs the solution and submits the plan. The initial `0/0` means the agent has yet to register any items.
+**Paste `$orchestrator resume --goal export` into your coding agent in the same folder.** The terminal command prepares the record. Without `--host`, this BRD command never contacts a model. The agent reads the file, designs the solution and submits the plan. The initial `0/0` means the agent has yet to register any items.
 
 | Command or option | How it works |
 |---|---|
@@ -613,7 +619,7 @@ All registered assignments share the goal's slot and reported token limits. Only
 
 ### Model routing hints
 
-Routing is advisory. Arnstack records and recommends. It never starts a model or selects a host. `flow brief <id>` includes `routing` with a `tier` (`strongest`, `standard`, `fast` or `inherit`), an optional `model` and `reasoning` (`low`, `medium`, `high`), and the `source` of the choice.
+Routing in a host-managed flow is advisory. The host starts sessions and selects the model. `flow brief <id>` includes `routing` with a `tier` (`strongest`, `standard`, `fast` or `inherit`), an optional `model` and `reasoning` (`low`, `medium`, `high`), and the `source` of the choice.
 
 - Default: reviews use `strongest`. Everything else is `inherit`, meaning the parent session's model. Test work is not sent to `fast` by default.
 - After two failed attempts an item is recommended `strongest`. This threshold is an unbenchmarked heuristic. Measure it with `benchmark.mjs` before relying on it.
