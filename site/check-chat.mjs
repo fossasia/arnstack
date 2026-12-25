@@ -54,9 +54,11 @@ async function checkPage(width, javaScriptEnabled) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   async function download(path) {
-    const pending = page.waitForEvent('download')
-    await picker.locator('a[download][href="./' + path + '"]').click()
-    const result = await pending
+    console.log('Downloading ' + path + ' at ' + width + 'px')
+    const [result] = await Promise.all([
+      page.waitForEvent('download'),
+      picker.locator('a[download][href="./' + path + '"]').click(),
+    ])
     assert.equal(result.suggestedFilename(), path.split('/').at(-1))
     assert.ok(readFileSync(join('_site/skills', path)).equals(readFileSync(await result.path())), path)
   }
@@ -70,8 +72,19 @@ async function checkPage(width, javaScriptEnabled) {
       await copy.click()
       await picker.getByText('Copied', { exact: true }).waitFor()
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text)
-      await download('one/arnstack-' + name + '.zip')
+      // Verify every selection over HTTP without relying on dozens of
+      // consecutive native downloads in one tab, which Chrome can throttle.
+      const path = 'one/arnstack-' + name + '.zip'
+      const href = await picker.locator('#chat-download[download]').getAttribute('href')
+      assert.equal(href, './' + path)
+      const response = await page.request.get(new URL(href, page.url()).href, { maxRedirects: 0 })
+      assert.equal(response.status(), 200, path)
+      assert.ok(readFileSync(join('_site/skills', path)).equals(await response.body()), path)
+      await response.dispose()
     }
+    // Exercise a native download after changing away from the default.
+    await skill.selectOption('debug')
+    await download('one/arnstack-debug.zip')
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
     await copy.click()
     assert.ok(await prompt.evaluate(el => document.activeElement === el &&
