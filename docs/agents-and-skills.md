@@ -39,6 +39,7 @@ A single session can load any installed skill. For authorized multi-agent work, 
  |                leaving-pr-comments reconcile-epic modernise takeover |
  |   agents:      agent-history compute-audit tool-latency agent-evals  |
  |   performance: runtime-performance app-costs ci-performance          |
+ |   maintenance: slop-audit triage-backlog test-audit                  |
  |   other:       handoff agy-loop improve teach teach-coursework       |
  |                in-your-own-words                                      |
  |                                                                      |
@@ -136,7 +137,7 @@ Crew dashboard, widgets, theme, living-ui, artifacts and session-summaries. Crew
 
 ## 5. Final skill list
 
-The initial catalog combined 16 existing skills with `orchestrator`, `verify`, `build`, `debug`, `test`, `review`, `design` and `learn`. The 7 standalone [audit and evaluation skills](guide.md#audits-and-evaluations) bring the total to 31. These workflows run in a direct session unless the user authorizes delegation.
+The initial catalog combined 16 existing skills with `orchestrator`, `verify`, `build`, `debug`, `test`, `review`, `design` and `learn`. The 10 standalone [audit and evaluation skills](guide.md#audits-and-evaluations) bring the total to 34. These workflows run in a direct session unless the user authorizes delegation.
 
 Anything in B or C that fails its fixture comparison in issue G is dropped.
 

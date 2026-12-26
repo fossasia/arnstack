@@ -71,7 +71,7 @@ copyFileSync('licenses/portfolio.txt', join(output, 'portfolio-license.txt'))
 const github = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.18c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.45-2.31 1.19-3.12-.12-.29-.52-1.47.11-3.07 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.82 0c2.22-1.5 3.2-1.19 3.2-1.19.63 1.6.23 2.78.11 3.07.74.81 1.19 1.85 1.19 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16v3.02c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>'
 const home = {
   titleTag: 'Arnstack · Coding agent skills and multi-agent orchestration', headings: [], path: '', source: '',
-  description: 'Use 31 open-source skills to plan, build, test and review pull requests with Codex, Claude Code, T3 Code and Antigravity.',
+  description: 'Use 34 open-source skills to plan, build, test and review pull requests with Codex, Claude Code, T3 Code and Antigravity.',
 }
 const image = base + 'social.png'
 const imageAlt = 'Arnstack skills for coding agents. The orchestrator connects planning, building, testing and review.'

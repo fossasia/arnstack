@@ -1,6 +1,6 @@
 # Arnstack
 
-31 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
+34 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
 
 [Try a review](https://fossasia.github.io/arnstack/#try) · [Arnstack](https://fossasia.github.io/arnstack/) · [Quick start](https://fossasia.github.io/arnstack/quick-start/) · [Workflow diagrams](https://fossasia.github.io/arnstack/workflows/) · [CLI reference](https://fossasia.github.io/arnstack/commands/)
 
@@ -98,6 +98,9 @@ Memory is stored in `~/.arnstack`. Recalled context goes to your agent. Keep sec
 | [runtime-performance](skills/runtime-performance/SKILL.md) | Profile a user action and verify speedups under normal and adverse conditions. |
 | [app-costs](skills/app-costs/SKILL.md) | Trace application spending and latency to requests, queries and background jobs. |
 | [ci-performance](skills/ci-performance/SKILL.md) | Compare CI wall time, runner usage and estimated 30-day savings. |
+| [slop-audit](skills/slop-audit/SKILL.md) | Check every source and test file for redundant code and challenge each finding without editing. |
+| [triage-backlog](skills/triage-backlog/SKILL.md) | Review open issues and PRs and present a proposed closure list for approval. |
+| [test-audit](skills/test-audit/SKILL.md) | Identify flaky or redundant tests while protecting tests that caught regressions. |
 
 ## Agents
 

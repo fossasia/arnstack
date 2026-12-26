@@ -15,6 +15,7 @@ These Arnstack workflows were inspired by [Theo Browne’s X thread](https://x.c
 
 - Agent workflows — [agent-history](https://x.com/theo/status/2136193754206015597), [compute-audit](https://x.com/theo/status/2136193755938222190), [tool-latency](https://x.com/theo/status/2136193757372686745), [agent-evals](https://x.com/theo/status/2136193760891724100)
 - Performance and cost — [runtime-performance](https://x.com/theo/status/2136193758953976207), [app-costs](https://x.com/theo/status/2136193763924226372), [ci-performance](https://x.com/theo/status/2136193768747589704)
+- Repository maintenance — [slop-audit](https://x.com/theo/status/2136193762397438207), [triage-backlog](https://x.com/theo/status/2136193765660610755), [test-audit](https://x.com/theo/status/2136193767246094538)
 
 ## Kiro Crew
 

@@ -14,6 +14,7 @@ const catalog = [
   ...original, 'orchestrator', 'learn', 'build', 'debug', 'design', 'test', 'review', 'verify',
   'agent-history', 'compute-audit', 'tool-latency', 'agent-evals',
   'runtime-performance', 'app-costs', 'ci-performance',
+  'slop-audit', 'triage-backlog', 'test-audit',
 ]
 const cli = resolve('bin/arnstack.mjs')
 
