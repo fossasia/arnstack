@@ -14,6 +14,7 @@ ArnavBallinCode maintains arnstack. Skill metadata credits the arnstack edition.
 These Arnstack workflows were inspired by [Theo Browne’s X thread](https://x.com/theo/status/2136193752117252340) from December 24, 2026, [compiled by Jacob Hands](https://theo-prompts-3yjpl7.jartifacts.dev/). The links below point to the individual prompts. Arnstack supplies its own instructions for evidence, privacy and authorization.
 
 - Agent workflows — [agent-history](https://x.com/theo/status/2136193754206015597), [compute-audit](https://x.com/theo/status/2136193755938222190), [tool-latency](https://x.com/theo/status/2136193757372686745), [agent-evals](https://x.com/theo/status/2136193760891724100)
+- Performance and cost — [runtime-performance](https://x.com/theo/status/2136193758953976207), [app-costs](https://x.com/theo/status/2136193763924226372), [ci-performance](https://x.com/theo/status/2136193768747589704)
 
 ## Kiro Crew
 
