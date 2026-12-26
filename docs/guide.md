@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Arnstack adds 31 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
+Arnstack adds 34 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
 
 ### Install with npm
 
@@ -490,6 +490,9 @@ Start with a local report. Specify which repositories, machines, records and tim
 | [runtime-performance](../skills/runtime-performance/SKILL.md) | Profile a user action and verify speedups under normal and adverse conditions. |
 | [app-costs](../skills/app-costs/SKILL.md) | Trace application spending and latency to requests, queries and background jobs. |
 | [ci-performance](../skills/ci-performance/SKILL.md) | Compare CI wall time, runner usage and estimated 30-day savings. |
+| [slop-audit](../skills/slop-audit/SKILL.md) | Check every source and test file for redundant code and challenge each finding without editing. |
+| [triage-backlog](../skills/triage-backlog/SKILL.md) | Review open issues and PRs and present a proposed closure list for approval. |
+| [test-audit](../skills/test-audit/SKILL.md) | Identify flaky or redundant tests while protecting tests that caught regressions. |
 
 ```text
 $tool-latency Use the attached trace to estimate blocked time. Flag gaps and keep the analysis local.
@@ -497,6 +500,10 @@ $tool-latency Use the attached trace to estimate blocked time. Flag gaps and kee
 
 ```text
 $ci-performance Compare the supplied CI runs. Separate queue time from billed minutes. Draft proposals only.
+```
+
+```text
+$triage-backlog Review this backlog export. Show uncertain cases first. Do not post or close anything.
 ```
 
 ## Command reference
