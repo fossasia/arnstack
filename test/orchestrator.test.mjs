@@ -13,6 +13,7 @@ const original = read('test/original-skills.txt').trim().split('\n')
 const catalog = [
   ...original, 'orchestrator', 'learn', 'build', 'debug', 'design', 'test', 'review', 'verify',
   'agent-history', 'compute-audit', 'tool-latency', 'agent-evals',
+  'runtime-performance', 'app-costs', 'ci-performance',
 ]
 const cli = resolve('bin/arnstack.mjs')
 

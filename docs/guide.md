@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Arnstack adds 28 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
+Arnstack adds 31 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
 
 ### Install with npm
 
@@ -487,9 +487,16 @@ Start with a local report. Specify which repositories, machines, records and tim
 | [compute-audit](../skills/compute-audit/SKILL.md) | Trace CPU and memory pressure in agent workflows and measure resource savings. |
 | [tool-latency](../skills/tool-latency/SKILL.md) | Measure how much tool calls delay an agent, accounting for overlapping work. |
 | [agent-evals](../skills/agent-evals/SKILL.md) | Reproduce recurring agent failures in sanitized fixtures and compare fixes. |
+| [runtime-performance](../skills/runtime-performance/SKILL.md) | Profile a user action and verify speedups under normal and adverse conditions. |
+| [app-costs](../skills/app-costs/SKILL.md) | Trace application spending and latency to requests, queries and background jobs. |
+| [ci-performance](../skills/ci-performance/SKILL.md) | Compare CI wall time, runner usage and estimated 30-day savings. |
 
 ```text
 $tool-latency Use the attached trace to estimate blocked time. Flag gaps and keep the analysis local.
+```
+
+```text
+$ci-performance Compare the supplied CI runs. Separate queue time from billed minutes. Draft proposals only.
 ```
 
 ## Command reference
