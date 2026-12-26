@@ -5,11 +5,15 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, mkdirSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { parse } from 'yaml'
 
 const read = path => readFileSync(path, 'utf8')
 const upstream = JSON.parse(read('test/upstream.json'))
 const original = read('test/original-skills.txt').trim().split('\n')
-const catalog = [...original, 'orchestrator', 'learn', 'build', 'debug', 'design', 'test', 'review', 'verify']
+const catalog = [
+  ...original, 'orchestrator', 'learn', 'build', 'debug', 'design', 'test', 'review', 'verify',
+  'agent-history', 'compute-audit', 'tool-latency', 'agent-evals',
+]
 const cli = resolve('bin/arnstack.mjs')
 
 function fixture(t) {
@@ -28,9 +32,9 @@ test('packed archive contains original commands, orchestrator, references and up
   const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts']))
   const files = new Set(pack.files.map(f => f.path))
   const readme = read('README.md')
-  for (const name of catalog) assert.ok(readme.includes('](skills/' + name + '/SKILL.md)'))
+  const guide = read('docs/guide.md')
   assert.ok(files.has('docs/guide.md'))
-  const diagrams = [...read('docs/guide.md').matchAll(/!\[([^\]]+)\]\(([^)]+\.svg)\)/g)]
+  const diagrams = [...guide.matchAll(/!\[([^\]]+)\]\(([^)]+\.svg)\)/g)]
   assert.ok(diagrams.length >= 10)
   for (const [, alt, image] of diagrams) {
     const path = 'docs/' + image
@@ -38,7 +42,10 @@ test('packed archive contains original commands, orchestrator, references and up
     assert.ok(alt.trim() && /<desc[ >]/.test(read(path)), path)
   }
   for (const name of catalog) {
-    assert.ok(files.has(`skills/${name}/SKILL.md`), name)
+    const path = `skills/${name}/SKILL.md`
+    assert.ok(files.has(path), path)
+    assert.ok(readme.includes(`[${name}](${path})`), path)
+    assert.ok(guide.includes(`[${name}](../${path})`), path)
   }
   assert.ok(!files.has('skills/conductor/SKILL.md'))
   for (const script of ['run', 'project', 'orchestrate', 'coverage']) {
@@ -59,7 +66,14 @@ test('list and rejected project requests do not install any skills', t => {
   const { root, home, run } = fixture(t)
   const list = run(root, '--list')
   assert.equal(list.status, 0, list.stderr)
-  for (const name of catalog) assert.ok(list.stdout.includes(name), name)
+  const expected = catalog.map(name => {
+    const source = read(`skills/${name}/SKILL.md`)
+    const front = parse(source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)?.[1] ?? '')
+    assert.equal(front?.name, name)
+    assert.ok(front.description?.trim(), name)
+    return `${name} - ${front.description}`
+  })
+  assert.deepEqual(list.stdout.trim().split(/\r?\n/).sort(), expected.sort())
   for (const flags of [['--yes'], ['--global'], ['-gy']]) {
     assert.equal(run(root, '--project', ...flags).status, 1)
   }

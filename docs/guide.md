@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Arnstack adds 24 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
+Arnstack adds 28 skills to your coding agent. If you work across several repositories on one laptop, install the skills once for your user account. Each project still has its own settings, memory and progress.
 
 ### Install with npm
 
@@ -476,6 +476,21 @@ Use the [project review trial](https://fossasia.github.io/arnstack/#try) to inst
 | [in-your-own-words](../skills/in-your-own-words/SKILL.md) | Check that the agent understands your goal before acting. |
 | [teach](../skills/teach/SKILL.md) | Learn a codebase through architecture and real execution paths. |
 | [teach-coursework](../skills/teach-coursework/SKILL.md) | Study a subject or work through an assignment from first principles. |
+
+### Audits and evaluations
+
+Start with a local report. Specify which repositories, machines, records and time window the agent may inspect. External access and destructive actions need explicit permission for the action and target. A proposed PR stays local until you authorize publication.
+
+| Skill | Use it to |
+|---|---|
+| [agent-history](../skills/agent-history/SKILL.md) | Check whether each agent profile keeps six months of session history and preview fixes. |
+| [compute-audit](../skills/compute-audit/SKILL.md) | Trace CPU and memory pressure in agent workflows and measure resource savings. |
+| [tool-latency](../skills/tool-latency/SKILL.md) | Measure how much tool calls delay an agent, accounting for overlapping work. |
+| [agent-evals](../skills/agent-evals/SKILL.md) | Reproduce recurring agent failures in sanitized fixtures and compare fixes. |
+
+```text
+$tool-latency Use the attached trace to estimate blocked time. Flag gaps and keep the analysis local.
+```
 
 ## Command reference
 

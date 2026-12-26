@@ -9,6 +9,12 @@ ArnavBallinCode maintains arnstack. Skill metadata credits the arnstack edition.
 | [Matt Pocock's skills](https://github.com/mattpocock/skills), copied from the Voxbento checkout | handoff | [MIT](licenses/handoff.txt) |
 | [shadcn/improve](https://github.com/shadcn/improve), copied from the Voxbento checkout | improve | [MIT](licenses/improve.txt) |
 
+## Coding agent prompts
+
+These Arnstack workflows were inspired by [Theo Browne’s X thread](https://x.com/theo/status/2136193752117252340) from December 24, 2026, [compiled by Jacob Hands](https://theo-prompts-3yjpl7.jartifacts.dev/). The links below point to the individual prompts. Arnstack supplies its own instructions for evidence, privacy and authorization.
+
+- Agent workflows — [agent-history](https://x.com/theo/status/2136193754206015597), [compute-audit](https://x.com/theo/status/2136193755938222190), [tool-latency](https://x.com/theo/status/2136193757372686745), [agent-evals](https://x.com/theo/status/2136193760891724100)
+
 ## Kiro Crew
 
 The orchestrator skill adapts [goal-conductor](https://github.com/kirodotdev/KiroCrew/tree/744a5d68bf75f8a4e5f2ab7f3f7e2b6fc5a035b9/src/kiro_crew/builtin_skills/goal-conductor) and [team-lead](https://github.com/kirodotdev/KiroCrew/tree/744a5d68bf75f8a4e5f2ab7f3f7e2b6fc5a035b9/src/kiro_crew/builtin_skills/team-lead) from v0.15.0. Copyright Amazon.com, Inc. or its affiliates. See the [Apache 2.0 license](licenses/kirocrew.txt) and [original notice](licenses/kirocrew-NOTICE.txt). The original notice describes the full upstream distribution. Arnstack includes only selected instructions and Python helpers.

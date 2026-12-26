@@ -1,6 +1,6 @@
 # Arnstack
 
-24 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
+28 skills for planning, building, reviewing and shipping software with coding agents. Works with T3 Code, Codex, Claude Code and Antigravity.
 
 [Try a review](https://fossasia.github.io/arnstack/#try) · [Arnstack](https://fossasia.github.io/arnstack/) · [Quick start](https://fossasia.github.io/arnstack/quick-start/) · [Workflow diagrams](https://fossasia.github.io/arnstack/workflows/) · [CLI reference](https://fossasia.github.io/arnstack/commands/)
 
@@ -91,6 +91,10 @@ Memory is stored in `~/.arnstack`. Recalled context goes to your agent. Keep sec
 | [in-your-own-words](skills/in-your-own-words/SKILL.md) | Check that the agent understands your goal before acting. |
 | [teach](skills/teach/SKILL.md) | Learn a codebase through architecture and real execution paths. |
 | [teach-coursework](skills/teach-coursework/SKILL.md) | Study a subject or work through an assignment from first principles. |
+| [agent-history](skills/agent-history/SKILL.md) | Check whether each agent profile keeps six months of session history and preview fixes. |
+| [compute-audit](skills/compute-audit/SKILL.md) | Trace CPU and memory pressure in agent workflows and measure resource savings. |
+| [tool-latency](skills/tool-latency/SKILL.md) | Measure how much tool calls delay an agent, accounting for overlapping work. |
+| [agent-evals](skills/agent-evals/SKILL.md) | Reproduce recurring agent failures in sanitized fixtures and compare fixes. |
 
 ## Agents
 
