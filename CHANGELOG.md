@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.0](https://github.com/fossasia/arnstack/compare/v1.1.0...v1.2.0) (2026-12-26)
+
+
+### Features
+
+* **docs:** publish downloadable agent skills and a runnable AI review example ([#28](https://github.com/fossasia/arnstack/issues/28)) ([4606523](https://github.com/fossasia/arnstack/commit/46065239a00a270c5cf04b88b7b6c6852eaea7a1))
+* **review:** deepen security checks for payments, rewards and sign-in ([#30](https://github.com/fossasia/arnstack/issues/30)) ([4012814](https://github.com/fossasia/arnstack/commit/4012814b4c66d71ba051b87ff86808fc51c76425))
+* **skills:** add agent history, compute, tool latency and eval workflows ([#40](https://github.com/fossasia/arnstack/issues/40)) ([dde3535](https://github.com/fossasia/arnstack/commit/dde3535c1b18be23b66259b9a71d5addfd94aba4))
+* **skills:** audit redundant code, triage backlogs and review test value ([#43](https://github.com/fossasia/arnstack/issues/43)) ([8fb0bf7](https://github.com/fossasia/arnstack/commit/8fb0bf7010b9c36d1a33cd5ae71a5d8fe2814f8c))
+* **skills:** measure runtime, application costs and CI performance ([#41](https://github.com/fossasia/arnstack/issues/41)) ([9b72b6a](https://github.com/fossasia/arnstack/commit/9b72b6a576d08fd7a78e75616f9a3a8ec924dd88))
+
+
+### Bug Fixes
+
+* **cli:** report the installed version and suggest available updates ([#24](https://github.com/fossasia/arnstack/issues/24)) ([dff1316](https://github.com/fossasia/arnstack/commit/dff131662f8e1b729900e2a58a02c2dcb017aa36))
+* **memory:** learn project decisions and global preferences across agents ([#27](https://github.com/fossasia/arnstack/issues/27)) ([63a8d24](https://github.com/fossasia/arnstack/commit/63a8d243fc6986dcc76b1f43b945d9aa7270b270))
+* **orchestrator:** continue unattended runs through verified delivery ([#29](https://github.com/fossasia/arnstack/issues/29)) ([402586b](https://github.com/fossasia/arnstack/commit/402586bde61e4dd4cd8fb034266e1cb9579578ec))
+
 ## [1.1.0](https://github.com/fossasia/arnstack/compare/v1.0.0...v1.1.0) (2026-12-20)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "arnstack",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Open-source coding agent skills and a CLI for multi-agent orchestration, debugging, testing and pull request review with Codex, Claude Code, T3 Code and Antigravity.",
   "keywords": [
     "coding-agents",
