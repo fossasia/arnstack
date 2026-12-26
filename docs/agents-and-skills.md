@@ -37,6 +37,7 @@ A single session can load any installed skill. For authorized multi-agent work, 
  |   engineering: plan build debug design review test verify learn      |
  |   delivery:    file-pr babysit-pr full-send full-stop work-later     |
  |                leaving-pr-comments reconcile-epic modernise takeover |
+ |   agents:      agent-history compute-audit tool-latency agent-evals  |
  |   other:       handoff agy-loop improve teach teach-coursework       |
  |                in-your-own-words                                      |
  |                                                                      |
@@ -134,7 +135,9 @@ Crew dashboard, widgets, theme, living-ui, artifacts and session-summaries. Crew
 
 ## 5. Final skill list
 
-Existing 16, plus `orchestrator` (initial port), plus these new ones: `verify`, `build`, `debug`, `test`, `review`, `design`, `learn`. That is 24 skills. Count is an outcome, not a target. Anything in B or C that fails its fixture comparison in issue G is dropped.
+The initial catalog combined 16 existing skills with `orchestrator`, `verify`, `build`, `debug`, `test`, `review`, `design` and `learn`. The 4 standalone [audit and evaluation skills](guide.md#audits-and-evaluations) bring the total to 28. These workflows run in a direct session unless the user authorizes delegation.
+
+Anything in B or C that fails its fixture comparison in issue G is dropped.
 
 ## 6. Agent to skill matrix
 
@@ -152,7 +155,7 @@ Existing 16, plus `orchestrator` (initial port), plus these new ones: `verify`, 
 | file-pr, babysit-pr | no | yes | no |
 | learn | end of goal | end of goal | no |
 
-Standalone skills (`full-send`, `full-stop`, `work-later`, `modernise`, `takeover`, `teach`, `teach-coursework`, `improve`, `in-your-own-words`, `leaving-pr-comments`, `agy-loop`) are invoked by you, not assigned to an agent.
+Standalone skills include the [audit and evaluation skills](guide.md#audits-and-evaluations), `full-send`, `full-stop`, `work-later`, `modernise`, `takeover`, `teach`, `teach-coursework`, `improve`, `in-your-own-words`, `leaving-pr-comments` and `agy-loop`. Invoke these directly in your session.
 
 ## 7. Open points
 

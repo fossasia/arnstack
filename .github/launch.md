@@ -4,7 +4,7 @@ Ask developers to check one claim from a review against their own code. Use the 
 
 ## GitHub About
 
-**Description** — 24 skills for coding agents. Review a commit, debug a regression or coordinate a feature across sessions in Codex, Claude Code, T3 Code and Antigravity.
+**Description** — 28 skills for coding agents. Review a commit, debug a regression or coordinate a feature across sessions in Codex, Claude Code, T3 Code and Antigravity.
 
 Keep the current website and topics. Consider adding `code-review`, `debugging` and `t3-code` to help people find individual workflows.
 
@@ -16,7 +16,7 @@ Keep the current website and topics. Consider adding `code-review`, `debugging` 
 
 ## Day 3 · Show HN
 
-**Title** — Show HN: Arnstack – 24 portable skills for coding agents
+**Title** — Show HN: Arnstack – 28 portable skills for coding agents
 
 **URL** — https://github.com/fossasia/arnstack
 
