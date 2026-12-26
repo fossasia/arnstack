@@ -19,7 +19,14 @@ function fixture(t) {
       }`
     return spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(mock),
       resolve('bin/arnstack.mjs'), ...args], {
-      cwd: home, encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH, ...env },
+      cwd: home,
+      encoding: 'utf8',
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        PATH: process.env.PATH,
+        ...env,
+      },
     })
   }
   return { home, run }
