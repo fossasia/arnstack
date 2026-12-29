@@ -164,7 +164,8 @@ function appendTeamRule(previous, rule) {
   if (!previous) return `${heading}\n\n${bullet}\n`
   if (previous.includes(bullet)) return previous
   if (previous.includes(heading)) {
-    return previous.replace(heading, `${heading}\n\n${bullet}`).replace(/\n{3,}/g, '\n\n')
+    // A function keeps "$" sequences in the rule from being read as replacement patterns.
+    return previous.replace(heading, () => `${heading}\n\n${bullet}`).replace(/\n{3,}/g, '\n\n')
   }
   const sepNl = previous.endsWith('\n') ? '\n' : '\n\n'
   return `${previous}${sepNl}${heading}\n\n${bullet}\n`

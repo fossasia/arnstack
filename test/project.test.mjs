@@ -176,3 +176,17 @@ test('learned facts, lessons and approved promotions reach briefs and can be und
   call(['init', '--learning', 'off'])
   assert.match(call(['memory', 'learn', 'k', 'v', '--evidence', 'e'], undefined, 1), /off/)
 })
+
+test('team rules with dollar signs are added to AGENTS.md as written', t => {
+  const { root, run } = fixture(t)
+  const app = join(root, 'app')
+  mkdirSync(app)
+  run(app, 'init')
+  const file = join(app, 'AGENTS.md')
+  writeFileSync(file, '# Rules\n\n## Arnstack team notes\n\n- Keep PRs small\n')
+  const rule = "Write $$HOME in Makefiles and end route patterns with '$'"
+  const env = { HOME: join(root, 'home'), PATH: process.env.PATH, CI: '1' }
+  const queued = execFileSync(process.execPath, [cli, 'memory', 'lesson', 'broken build', rule, '--scope', 'team'], { cwd: app, encoding: 'utf8', env })
+  run(app, `memory promote ${JSON.parse(queued).candidate.id} --yes`)
+  assert.equal(readFileSync(file, 'utf8'), `# Rules\n\n## Arnstack team notes\n\n- ${rule}\n\n- Keep PRs small\n`)
+})
