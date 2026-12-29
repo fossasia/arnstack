@@ -250,7 +250,7 @@ export function foldInto(dir, sessions) {
 // Hosts can send housekeeping as user turns. Match their specific formats
 // both on capture and in older digests, including clipped task IDs.
 export function isHostPrompt(text) {
-  return /^\s*Predict the human user's next message in their own words, under 20 words\. Never mimic automatic notifications\b/.test(text) ||
+  return /^\s*Predict the human user's next message in their own words, under 20 words\. Never mimic automatic notifications\.\s*$/.test(text) ||
     /^\s*Delegated task finished\. Read the result with task_status\s+\{\s*"taskId"\s*:\s*"node:delegated-task:[^"\s]+(?:"\s*\}\s*|"?\s*…)$/.test(text)
 }
 
@@ -345,11 +345,47 @@ function contextSessions(dir, notes, activeSession) {
   })
 }
 
-function collectDocuments(scope, cwd, forPrompt) {
+// A session changes as other agents work. A preview covers only the parts
+// it actually displayed. Keep the original session ID for manual recall.
+const partId = (pool, text) => 'session:' + hash(JSON.stringify([pool, text])).slice(0, 20)
+
+function sessionParts(s) {
+  return [...intents(s), s.outcome, s.summaryHead, ...(Array.isArray(s.files) ? s.files : [])]
+    .filter(text => typeof text === 'string' && text)
+}
+
+// For a long capture, keep one matching passage. Overlap protects phrases
+// that straddle a cutoff, including a result at the very end of the field.
+function sessionPassage(part, query) {
+  if (part.length <= 300) return part
+  if (hasSecret(part)) return
+  const windows = []
+  for (let i = 0; i < part.length - 300; i += 200) windows.push({ text: part.slice(i, i + 300) })
+  windows.push({ text: part.slice(-300) })
+  return rank(windows, query)[0]?.text
+}
+
+function collectDocuments(scope, cwd, prompt, exclude) {
+  const forPrompt = !!prompt
   const current = resolveProject(cwd)
   const workspace = readWorkspace()
   const docs = []
   const add = doc => { if (doc.text && !hasSecret(doc.text)) docs.push(doc) }
+
+  const seen = new Set(exclude)
+  function addSession(s, pool, meta) {
+    const doc = { type: 'session', at: s.updatedAt, agent: s.agent, ...meta }
+    if (!forPrompt) return add({ ...doc, id: s.id, text: sessionText(s) })
+    if (pool === (current?.id ?? 'global') && seen.has(s.id)) return // active session
+    for (const part of sessionParts(s)) {
+      const text = sessionPassage(part, prompt)
+      if (!text) continue
+      const id = partId(pool, text)
+      if (seen.has(id)) continue
+      seen.add(id)
+      add({ ...doc, id, text })
+    }
+  }
 
   const globalNotes = scope === 'project' ? [] : readNotes(globalDir())
   if (scope !== 'project') {
@@ -359,7 +395,7 @@ function collectDocuments(scope, cwd, forPrompt) {
     const prefs = readJson(join(base(), 'preferences.json'), { rules: [] })
     for (const r of Array.isArray(prefs?.rules) ? prefs.rules : []) add({ type: 'preference', id: r.id, scope: 'global', kind: r.kind, text: r.rule, at: r.promotedAt, boost: 1.2 })
     for (const s of contextSessions(globalDir(), forPrompt && globalNotes).slice(0, 20)) {
-      add({ type: 'session', id: s.id, scope: 'global', text: sessionText(s), at: s.updatedAt, agent: s.agent, cwd: s.cwd })
+      addSession(s, 'global', { scope: 'global', cwd: s.cwd })
     }
   }
   const ids = scope === 'global' ? [] : scope === 'project'
@@ -383,7 +419,7 @@ function collectDocuments(scope, cwd, forPrompt) {
       add({ type: 'note', id: n.id, scope: 'project', project: label, kind: n.kind, text: n.text, at: n.updatedAt, boost: boost * (n.pinned ? 1.3 : 1) })
     }
     for (const s of contextSessions(dir, forPrompt && [...notes, ...globalNotes]).slice(0, 30)) {
-      add({ type: 'session', id: s.id, project: label, text: sessionText(s), at: s.updatedAt, agent: s.agent, boost })
+      addSession(s, id, { project: label, boost })
     }
     for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: `${l.rule} (${l.cause})`, at: l.observedAt, boost })
     for (const [key, f] of currentFacts(info.root, settings)) {
@@ -404,9 +440,9 @@ function sessionText(s) {
   ].filter(v => typeof v === 'string' && v).join(' · ')
 }
 
-export function recall({ query, scope = 'all', cwd, limit = 8, forPrompt = false }) {
+export function recall({ query, scope = 'all', cwd, limit = 8, forPrompt = false, exclude }) {
   if (!query || !String(query).trim()) throw Error('Provide something to recall.')
-  const docs = collectDocuments(scope, cwd, forPrompt)
+  const docs = collectDocuments(scope, cwd, forPrompt && query, exclude)
   for (const doc of docs) doc.boost = (doc.boost ?? 1) * (0.75 + 0.5 * Math.exp(-age(doc.at) / 60))
   return rank(docs, query).slice(0, limit).map(({ boost, ...doc }) => ({
     ...doc, score: Math.round(doc.score * 100) / 100, text: oneLine(doc.text, 400),
@@ -525,8 +561,14 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
     const visibleNotes = [...(projectNotes ?? []), ...globalNotes].filter(n => shown.has(n.id))
     const sessions = contextSessions(project?.dir ?? globalDir(), visibleNotes, activeSession)
       .filter(s => s.summaryHead || intents(s).length || s.outcome)
-    show(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], sessions,
-      s => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s), 2)
+      .filter(s => !exclude.has(s.id)).slice(0, 2)
+    const lines = sessions.map(s => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s))
+    const count = out.section(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], lines)
+    for (const [index, s] of sessions.slice(0, count).entries()) {
+      for (const part of sessionParts(s)) {
+        if (lines[index].includes(neutralize(part))) injected.push(partId(project?.id ?? 'global', part))
+      }
+    }
     const rollup = project && readJson(join(project.dir, 'rollup.json'), null)
     if (rollup?.sessions) {
       const files = safe(Object.keys(asMap(rollup.files)).slice(0, 6).join(', '), 200)
@@ -575,7 +617,7 @@ export function promptContext({ cwd, prompt, exclude = new Set(), pending = [], 
   }
   const query = redact(prompt).replace(/\[(?:private|REDACTED[^\]]*)\]/g, ' ')
   if (tokensOf(query) >= 3 && tokens(query).length >= 2) {
-    const hits = recall({ query, scope: 'all', cwd, limit: 40, forPrompt: true })
+    const hits = recall({ query, scope: 'all', cwd, limit: 40, forPrompt: true, exclude })
       .filter(h => !exclude.has(h.id) && !ids.includes(h.id) && h.type !== 'project' && h.matched >= 2)
       // An incidental pair of keywords in a long conversation is a weak match.
       .filter(h => h.coverage >= 0.4 || (h.type !== 'session' && h.type !== 'history' && h.score >= 3))

@@ -224,6 +224,38 @@ test('only visible notes and eligible sessions suppress repeated goals at startu
   assert.equal(hook('plain', 'prompt', { cwd, session_id: 'current', prompt: global }), '')
 })
 
+test('a session preview suppresses only the shown goal and keeps later evidence searchable', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('receipts')
+  const source = { cwd, session_id: 'source' }
+  const reader = { cwd, session_id: 'reader' }
+  const goal = 'Compare warehouse shipment totals'
+  const hidden = 'Preserve invoice retry receipt identifiers'
+  const later = 'Verified carrier manifest reconciliation'
+  for (const prompt of [goal, 'Explain the cancellation policy', hidden]) {
+    hook('codex', 'prompt', { ...source, prompt })
+  }
+  const start = hook('plain', 'session-start', reader)
+  assert.ok(start.includes(goal))
+  assert.ok(!start.includes(hidden))
+  const ask = prompt => hook('plain', 'prompt', { ...reader, prompt })
+  assert.equal(ask(goal), '')
+  const match = ask(hidden)
+  assert.ok(match.includes(hidden), match)
+  assert.ok(!match.includes(goal))
+  assert.equal(ask(hidden), '')
+  hook('codex', 'stop', { ...source, last_assistant_message: later })
+  assert.ok(ask(later).includes(later))
+  assert.equal(ask(later), '')
+  const tail = 'Reconcile damaged parcels separately'
+  const outcome = 'Shipping is complete. '.repeat(14) + tail
+  hook('codex', 'stop', { ...source, last_assistant_message: outcome })
+  assert.ok(ask(tail).includes(tail))
+  assert.equal(ask(tail), '')
+  const manual = json(cwd, ['recall', hidden]).results.find(hit => hit.id === 'codex:source')
+  assert.ok(manual.text.includes(goal) && manual.text.includes(hidden) && manual.text.includes('Shipping is complete'))
+})
+
 test('agent completion events do not trigger recall or replace the last human prompt', t => {
   const { hook, json, repo } = fixture(t)
   const cwd = repo('delivery')
@@ -243,6 +275,11 @@ test('agent completion events do not trigger recall or replace the last human pr
   assert.equal(old.highlights[0].text, prompt)
   assert.equal(old.terms.task_status, undefined)
   assert.equal(old.terms.predict, undefined)
+  assert.equal(hook('codex', 'prompt', { cwd, session_id: 'prediction', prompt: prediction }), '')
+  assert.ok(!json(cwd, ['memory', 'sessions']).sessions.some(s => s.id === 'codex:prediction'))
+  const question = prediction + ' Can you explain why this notification appears?'
+  hook('codex', 'prompt', { cwd, session_id: 'question', prompt: question })
+  assert.equal(json(cwd, ['memory', 'sessions']).sessions.find(s => s.id === 'codex:question')?.prompts[0].text, question)
   const quoted = msg + ' Can you explain this?'
   hook('codex', 'prompt', { cwd, session_id: 'quoted', prompt: quoted })
   assert.equal(json(cwd, ['memory', 'sessions']).sessions.find(s => s.id === 'codex:quoted').prompts[0].text, quoted)
