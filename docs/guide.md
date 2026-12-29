@@ -674,7 +674,22 @@ Routing in a host-managed flow is advisory. The host starts sessions and selects
 
 For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status --compact` for a summary and `arnstack flow brief <id> --compact` for a single assignment. Reserve `status --json` and full logs for recovery or investigation.
 
-When several independent items are ready together, read them once. For example, `arnstack flow brief review test --compact` returns `shared` and an ordered `assignments` list. Combine `shared` with the entry whose `item.id` matches the worker to recover its individual compact brief. Only identical fields move into `shared`. Send each worker its own assignment. Reading briefs does not take a slot or authorize a launch.
+When several independent items are ready together, read them once. For example, `arnstack flow brief review test --compact` returns `shared` and an ordered `assignments` list. Combine `shared` with the entry whose `item.id` matches the worker to recover its individual compact brief. Only identical fields move into `shared`. Reading briefs does not take a slot or authorize a launch.
+
+Select each worker’s fields in code when possible. Every gate, including plan review, needs its own design, original source, requirements, scope and any phases. The following example handles either compact response format. It excludes memory, routing and other assignments.
+
+```js
+function workerFields(reply, id) {
+  const row = reply.assignments ? reply.assignments.find(entry => entry.item.id === id) : reply
+  if (row?.item?.id !== id) throw new Error('Missing assignment')
+  const brief = { ...reply.shared, ...row }
+  const keys = ['design', 'item', 'dependencies', 'remaining', 'projectRules', 'projectSkills',
+    'source', 'requirements', 'scope', 'phases']
+  return Object.fromEntries(keys.filter(key => Object.hasOwn(brief, key)).map(key => [key, brief[key]]))
+}
+```
+
+Check that the worker can access the source. For an inaccessible path, substitute authorized contents. Keep private state, chats, logs and secrets out of the handoff. Use the attempt and request ID from the reservation receipt for launch. The brief describes the item before reservation.
 
 In a compact review or test brief, look for evidence on each `scope` row. A `null` value means this brief supplies no proof for that item. A remembered fact cannot verify current work. If a row omits `condition`, use `requirements[row.requirement]`. Distinct conditions and prerequisites outside that scope stay explicit. For example, if R1 and its assigned task both say “Retries create one order”, the brief prints the criterion once under R1. Omit `--compact` to keep the original `dependencies` tuples and all conditions.
 
