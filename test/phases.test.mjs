@@ -24,7 +24,7 @@ function fixture(t) {
   execFileSync('git', ['init', '-q', cwd])
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.org', 'commit', '--allow-empty', '-qm', 'base'], { cwd })
   writeFileSync(join(cwd, 'BRD.md'), '# Orders\nR1 storage. R2 one order. R3 retry.')
-  const env = { PATH: process.env.PATH, HOME: temp, DISABLE_TELEMETRY: '1', CI: '1' }
+  const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp, DISABLE_TELEMETRY: '1', CI: '1' }
   const call = (command, input, error) => {
     const result = spawnSync(process.execPath, [cli, ...command.split(' ')], {
       cwd, env, input: input && JSON.stringify(input), encoding: 'utf8', timeout: 10000,
@@ -66,6 +66,9 @@ test('phases run one at a time, each with its own checks, issue and merged PR', 
   const firstReview = JSON.parse(call('flow brief data-review'))
   assert.deepEqual(firstReview.scope.map(i => i.id), ['schema', 'api'])
   assert.match(firstReview.item.condition, /payments, rewards or sign-in.*security checks/)
+  const compact = JSON.parse(call('flow brief data-review --compact'))
+  assert.deepEqual(compact.scope.map(row => [row.id, row.condition ?? compact.requirements[row.requirement], row.evidence]),
+    firstReview.dependencies)
   pass('data-review')
   pass('data-test')
   assert.equal(state().phase, 'ship')
@@ -139,6 +142,11 @@ test('default local delivery advances through all phases and audits the entire c
   pass('ui')
   const final = JSON.parse(call('flow brief checkout-review'))
   assert.deepEqual(final.scope.map(i => i.requirement), ['R1', 'R2', 'R3'])
+  const compact = JSON.parse(call('flow brief checkout-review --compact'))
+  assert.deepEqual(compact.phases, final.phases)
+  assert.deepEqual(compact.scope.map(({ id, phase, after }) => [id, phase, after]),
+    final.scope.map(({ id, phase, after }) => [id, phase, after]))
+  assert.equal(compact.scope.find(row => row.id === 'ui').evidence, 'verified')
   pass('checkout-review')
   pass('checkout-test')
   assert.equal(state().phase, 'audit')

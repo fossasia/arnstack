@@ -672,7 +672,11 @@ Routing in a host-managed flow is advisory. The host starts sessions and selects
 
 ### Context and token use
 
-For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status` for a summary and `arnstack flow brief <id>` for a single assignment. Reserve `--json` and full logs for recovery or investigation.
+For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status --compact` for a summary and `arnstack flow brief <id> --compact` for a single assignment. Reserve `status --json` and full logs for recovery or investigation.
+
+In a compact review or test brief, look for evidence on each `scope` row. If a row omits `condition`, use `requirements[row.requirement]`. Distinct conditions and prerequisites outside that scope stay explicit. For example, if R1 and its assigned task both say “Retries create one order”, the brief prints the criterion once under R1. Omit `--compact` to keep the original `dependencies` tuples and all conditions.
+
+For routine writes such as `arnstack flow reserve api`, the one-line reply already includes the attempt and request ID. Use `--compact` when a host needs structured status, including budget counters and outstanding resources.
 
 The budget uses **reported usage**. Supply each incremental count once with `--tokens N` on a plan, delegate or result command. Include parent and sub-agent calls, retries and reviews. Unknown usage stays unmeasured. Add `--cached-tokens N` with `--tokens` to record the cached share; status reports cached totals, usage per tier and attempts with no reported usage. To summarize finished goals, pipe `arnstack resume --json` output (one run or a JSON array) into `node skills/orchestrator/scripts/benchmark.mjs`. It reports totals, tokens per delivered goal and first-pass rate, and exits 1 and lists attempts with no reported usage rather than counting them as zero. The CLI can pause new starts, but it cannot interrupt an in-flight provider request or enforce a provider billing limit.
 
@@ -774,11 +778,11 @@ Project settings, facts and task records live under `~/.arnstack/projects/<id>/`
 | `arnstack init --learning off` | Suspend fact recall and scanning. Existing records remain on disk. |
 | `arnstack init --learning private` | Resume private scanning and refresh facts. |
 
-Learned facts, global preferences and project lessons appear under `memory` in `flow brief` output. Secrets are refused, the brief is size-capped, and nothing is written to the repo without `promote --yes`.
+Learned facts, global preferences and project lessons appear under `memory` in `flow brief` output. Pausing memory removes the whole field. Excluding a project keeps global preferences and global notes available while omitting that project’s records. Secrets are refused, the brief is size-capped, and nothing is written to the repo without `promote --yes`.
 
 The scanner recognizes `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `t3.json`, `.cursorrules`, `.codex/instructions.md`, `.gemini/GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/`, `.cursor/rules/` and non-Arnstack local `SKILL.md` files under `.agents/skills/`, `.claude/skills/`, `.codex/skills/` and `.gemini/skills/`. It records file hashes, rule/skill paths and the names of known npm scripts such as `test` and `build`. It skips symlinks and files over 1 MiB. A script name tells you the command exists. Run it separately to prove it passes.
 
-Private mode refreshes facts during initialization, explicit scans and managed delivery. There is no background watcher; cross-project memory is captured by agent hooks (see below). Global preference promotion and team sharing are roadmap items.
+Private mode refreshes facts during initialization, explicit scans and managed delivery. There is no background watcher; cross-project memory is captured by agent hooks (see below). Use `memory promote` to review a global or team candidate and add `--yes` to apply it.
 
 **Local JSON is protected by filesystem permissions and stored unencrypted.** A managed run keeps the source path and digest, design, requirements, attempt history, placement labels, handles, decisions, summaries and evidence. Keep secrets, sensitive logs and raw conversations out of these fields. Avoid pasting full `--json` output into public issues. Turning learning off does not disable explicitly requested run storage.
 
@@ -818,13 +822,15 @@ The hook skips automatic prompt notes for review and disabled projects, excluded
 
 Arnstack also compacts its own store once a day, in a detached background process started at session end, so the hook returns at once. It merges near-duplicate notes, folds sessions beyond the per-project limit into a rollup of top terms, files and highlights, and marks projects whose folders are gone.
 
-**Token use.** Session start injects an index capped at 6,000 characters (2,900 for Kiro, which moves longer hook output to a file). Prompt hooks add at most 4 matches within 1,500 characters, and only when two or more query terms match. Memory already shown in the session is never repeated. Search for details with `arnstack recall`.
+**Token use.** Session start includes project context, global preferences and notes, and up to two recent sessions within a default 6,000 characters (2,900 for Kiro). Recognized subagents skip session history. To see other projects, use `arnstack memory workspace`. To include up to twelve in future startup prompts, run `arnstack memory config workspaceProjects 12`. Set it to `0` to restore the default.
+
+Prompt hooks still search across eligible projects. By default they add up to four strong matches within 1,500 characters, skipping records already shown in the current context. Session matches need at least two matching terms and 40% query coverage. Recognized T3 task completion and prediction prompts don’t trigger recall or become goals. After compaction, remembered details can appear again. Use `arnstack recall "QUERY"` for a broader search.
 
 | Command | Effect |
 |---|---|
 | `arnstack memory note "<text>" [--global] [--kind decision\|context\|preference\|fact\|todo] [--tag t] [--pin]` | Save a note for this project, or for every project with `--global`. Secrets are refused and near duplicates are merged. |
 | `arnstack recall "<query>" [--project\|--global\|--all]` | Search notes, sessions, lessons, facts and project profiles. Defaults to all projects. |
-| `arnstack memory context [--budget chars] [--query text]` | Print the same block the hooks inject, for agents without hooks. |
+| `arnstack memory context [--budget chars] [--query text]` | Preview startup context and optional matching memory. An explicit character budget covers both together. |
 | `arnstack memory notes [--global\|--all]` / `memory remove <id>` | List or delete notes. |
 | `arnstack memory sessions` / `memory workspace` / `memory status` | Show session digests, the project index or a summary. |
 | `arnstack memory compact [--dry-run]` | Merge duplicates and fold old sessions now. |

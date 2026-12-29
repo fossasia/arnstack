@@ -39,7 +39,8 @@ arnstack queue cleanup <run-id> --confirm <run-id> [--json]
 arnstack flow scope|audit [--file path]  (JSON keyed by requirement ID, defaults to stdin)
 arnstack flow plan|revise [--file path]  (plan JSON, defaults to stdin)
 arnstack flow gap <item-id> <requirement-id> "<condition>"
-arnstack flow brief|history|block|reopen|budget|finish
+arnstack flow brief <id> [--compact]
+arnstack flow history|block|reopen|budget|finish
 arnstack flow report|accept|reject|failed <id> <attempt> "<evidence>" [--request-id ID]
 arnstack flow reserve <id> [--provider name] [--model name] [--workspace label]
 arnstack flow start <id> <handle> | attach <id> <attempt> <handle>

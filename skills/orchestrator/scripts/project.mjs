@@ -231,7 +231,11 @@ function init(args) {
 const store = { base, read, update, revision }
 
 export function recall(root, state) {
-  const learned = recallContext(root, state, store)
+  // Apply the same visibility rules to learned context and saved notes.
+  const memory = readConfig()
+  if (!memory.enabled) return { globalPreferences: [], verifiedFacts: [], lessons: [], truncated: false }
+  const includeProject = state?.learning !== 'off' && !excluded(root, memory)
+  const learned = recallContext(root, includeProject ? state : { learning: 'off' }, store)
   // Selected memory notes join the brief, capped and secret-free.
   const notes = []
   const load = (path, scope) => {
@@ -242,10 +246,7 @@ export function recall(root, state) {
         .map(n => ({ ...n, scope }))
     } catch { return [] }
   }
-  // Notes follow the memory switches: nothing while memory is paused, no project notes for excluded paths.
-  const memory = readConfig()
-  if (!memory.enabled) return learned
-  if (state?.learning !== 'off' && !excluded(root, memory)) notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
+  if (includeProject) notes.push(...load(join(projectPath(root), 'notes.json'), 'project').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
   notes.push(...load(join(base, 'global', 'notes.json'), 'global').map(n => ({ ...n, text: n.text.replace(/[<>]/g, '') })))
   const picked = notes
     .sort((a, b) => (b.pinned - a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))

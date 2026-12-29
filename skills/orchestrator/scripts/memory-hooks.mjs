@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import {
-  addNote, buildContext, cleanSummary, compactMemory, durableBullets, promptContext, readSessions, scopeFor, sessionKey,
+  addNote, buildContext, cleanSummary, compactMemory, durableBullets, isHostPrompt, promptContext, readSessions, scopeFor, sessionKey,
   touchProject, updateSession,
 } from './memory.mjs'
 import {
@@ -217,7 +217,8 @@ export function handleEvent(agent, event, input, config = readConfig()) {
     let injected = []
     let text = ''
     if (config.injectOnStart && input.source !== 'resume') {
-      const built = buildContext({ cwd: input.cwd, budget, agent, config })
+      const built = buildContext({ cwd: input.cwd, budget, agent, config,
+        activeSession: key, history: !input.subagent })
       text = built.text
       injected = built.injected
     }
@@ -237,7 +238,7 @@ export function handleEvent(agent, event, input, config = readConfig()) {
   if (event === 'prompt') {
     const prompt = String(input.prompt ?? '')
     // Skip slash commands such as /compact, but not prompts that start with a path like /home/me/app.
-    if (!prompt.trim() || isSlashCommand(prompt)) return ''
+    if (!prompt.trim() || isSlashCommand(prompt) || isHostPrompt(prompt)) return ''
     let exclude = new Set()
     let pending = []
     if (where.dir) {

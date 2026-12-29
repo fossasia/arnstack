@@ -1,0 +1,5 @@
+# Dispatch under a team lead
+
+Use one root goal. Give a team lead named children via the plan's `lead` field. The lead owns the contract and reports scoped instructions. Validate them before using `flow delegate LEAD ATTEMPT "scope"` to release the children while the lead runs. Include any incremental lead usage with `--tokens N` on delegate. Reserve every child under this same goal before a host launches it. When the host supports nested delegation and the user authorized it, pass each reservation to the lead and require the actual child handle back. Otherwise the root can dispatch the scoped items itself when authorized. Never launch the same child from both sessions.
+
+When there is only one slot, have the lead return its contract first and accept it before dispatching children. An explicit `after` dependency always requires acceptance. A lead's acceptance covers its own contract only. Integration must depend on the actual child IDs. Keep the final checks independent. Settle active descendants before rejecting or replacing a lead.

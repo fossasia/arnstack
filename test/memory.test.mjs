@@ -17,7 +17,7 @@ function fixture(t, { agents = [] } = {}) {
   mkdirSync(home)
   for (const dir of agents) mkdirSync(join(home, dir), { recursive: true })
   // Tests wait longer for locks than real hooks do, so a loaded machine cannot turn into lost writes.
-  const env = { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1', ARNSTACK_LOCK_WAIT_MS: '15000' }
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1', ARNSTACK_LOCK_WAIT_MS: '15000' }
   const run = (cwd, args, { expected = 0, input, extraEnv } = {}) => {
     const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', input, env: { ...env, ...extraEnv } })
     assert.equal(result.status, expected, result.stderr + result.stdout)
@@ -107,7 +107,7 @@ test('notes live per project or globally, refuse secrets and merge duplicates', 
   run(shop, ['memory', 'remove', 'nope'], { expected: 1 })
 })
 
-test('session start injects the project profile, notes, global notes and other projects within budget', t => {
+test('session start keeps project and global notes, with other projects available on request', t => {
   const { json, hook, repo, run } = fixture(t)
   const shop = repo('shop', { 'package.json': '{"name":"shop","description":"Online shop","dependencies":{"next":"1"},"scripts":{"test":"x"}}' })
   const api = repo('api', { 'pyproject.toml': '[project]\nname = "billing-api"\ndependencies = ["fastapi"]\n' })
@@ -122,7 +122,11 @@ test('session start injects the project profile, notes, global notes and other p
   assert.match(start, /About: Online shop/)
   assert.match(start, /Checkout uses Stripe hosted pages/)
   assert.match(start, /Prefer small focused PRs/)
-  assert.match(start, /billing-api — .*api — python, fastapi — last: "Add an invoices endpoint/)
+  assert.doesNotMatch(start, /billing-api|invoices endpoint/)
+  assert.ok(json(shop, ['memory', 'workspace']).projects.some(p => p.name === 'billing-api'))
+  json(shop, ['memory', 'config', 'workspaceProjects', '12'])
+  const expanded = context(hook('claude', 'session-start', { session_id: 'expanded', cwd: shop }))
+  assert.match(expanded, /billing-api — .*api — python, fastapi — last: "Add an invoices endpoint/)
   assert.equal(hook('claude', 'session-start', { session_id: 'b', cwd: shop, source: 'resume' }), '')
 
   for (let i = 0; i < 40; i++) json(shop, ['memory', 'note', `Distinct fact number ${i} about module alpha${i} beta${i}`])
@@ -133,6 +137,65 @@ test('session start injects the project profile, notes, global notes and other p
   const printed = run(shop, ['memory', 'context', '--budget', '800']).stdout
   assert.ok(printed.startsWith('<arnstack-memory>') && printed.length <= 802, String(printed.length))
   run(shop, ['memory', 'context', '--budget', '300'], { expected: 1 })
+})
+
+test('start and prompt hooks share only what fit, reset on compaction and preserve scoped recall', t => {
+  const { json, hook, repo, run } = fixture(t)
+  const cwd = repo('inventory')
+  const other = repo('carrier')
+  const fact = ['memory', 'learn', 'test']
+  for (const dir of [cwd, other]) json(dir, ['init'])
+  json(other, ['memory', 'register'])
+  json(cwd, [...fact, 'Run warehouse snapshots locally', '--evidence', 'passed'])
+  json(other, [...fact, 'Run carrier manifest checks', '--evidence', 'passed'])
+  json(cwd, ['memory', 'lesson', 'duplicate orders', 'Preserve receipt IDs during retries'])
+  const pref = json(cwd, ['memory', 'lesson', 'review', 'Prefer concise verification reports', '--scope', 'global'])
+  json(cwd, ['memory', 'promote', pref.candidate.id, '--yes'])
+  const previous = 'Validate shipment labels before shipping'
+  hook('codex', 'prompt', { cwd, session_id: 'previous', prompt: previous })
+  const session = { cwd, session_id: 'new' }
+  const start = context(hook('claude', 'session-start', session))
+  for (const text of ['warehouse snapshots', 'receipt IDs', 'concise verification', previous]) assert.ok(start.includes(text), text)
+  const query = 'Run warehouse snapshots locally, preserve receipt IDs during retries, prefer concise verification reports. ' + previous
+  assert.equal(hook('claude', 'prompt', { ...session, prompt: query }), '')
+  const cross = context(hook('claude', 'prompt', { ...session, prompt: 'Run carrier manifest checks' }))
+  assert.match(cross, /carrier manifest checks/)
+  assert.equal(hook('claude', 'prompt', { ...session, prompt: 'Run carrier manifest checks' }), '')
+  const compact = context(hook('claude', 'session-start', { ...session, source: 'compact' }))
+  assert.match(compact, /warehouse snapshots/)
+  assert.doesNotMatch(compact, /Run carrier manifest checks/)
+  assert.match(context(hook('claude', 'prompt', { ...session, prompt: 'Run carrier manifest checks' })), /carrier manifest checks/)
+
+  const smaller = run(cwd, ['memory', 'context', '--budget', '500', '--query', 'Run carrier manifest checks']).stdout.trimEnd()
+  assert.ok(smaller.length <= 500, smaller)
+  assert.ok(smaller.endsWith('</arnstack-memory>'))
+  assert.equal(json(cwd, ['recall', 'warehouse snapshots']).results.find(r => r.type === 'fact').id, 'test')
+  json(cwd, [...fact, 'Use parcel reconciliation smoke tests', '--evidence', 'verified'])
+  assert.match(context(hook('claude', 'prompt', { ...session, prompt: 'Use parcel reconciliation smoke tests' })),
+    /parcel reconciliation smoke tests/)
+})
+
+test('agent completion events do not trigger recall or replace the last human prompt', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('delivery')
+  const msg = 'Delegated task finished. Read the result with task_status {"taskId":"node:delegated-task:command%3Amcp%3Afoo%3Adelegate-task%3Abar"}'
+  json(cwd, ['memory', 'note', 'Keep the delegated task result and task_status for debugging'])
+  const prompt = 'Fix the delegated task result display in the CLI'
+  hook('codex', 'prompt', { cwd, session_id: 'real', prompt })
+  assert.equal(hook('codex', 'prompt', { cwd, session_id: 'system', prompt: msg }), '')
+  assert.deepEqual(json(cwd, ['memory', 'sessions']).sessions.map(s => s.id), ['codex:real'])
+  assert.equal(json(cwd, ['memory', 'workspace']).projects[0].lastIntent, prompt)
+  const child = context(hook('codex', 'session-start', { cwd, session_id: 'child', agent_id: 'worker' }))
+  assert.match(child, /Keep the delegated task/)
+  assert.doesNotMatch(child, /Fix the delegated task/)
+  const prediction = "Predict the human user's next message in their own words, under 20 words. Never mimic automatic notifications."
+  const old = foldSessions({}, [{ id: 'older', prompts: [{ text: msg }, { text: prediction }, { text: prompt }] }])
+  assert.equal(old.highlights[0].text, prompt)
+  assert.equal(old.terms.task_status, undefined)
+  assert.equal(old.terms.predict, undefined)
+  const quoted = msg + ' Can you explain this?'
+  hook('codex', 'prompt', { cwd, session_id: 'quoted', prompt: quoted })
+  assert.equal(json(cwd, ['memory', 'sessions']).sessions.find(s => s.id === 'codex:quoted').prompts[0].text, quoted)
 })
 
 test('prompts are captured privately and relevant memory from other projects is injected once', t => {

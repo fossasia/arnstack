@@ -31,7 +31,7 @@ export const defaultConfig = Object.freeze({
   sessionsPerProject: 40,
   notesPerProject: 300,
   globalNotes: 500,
-  workspaceProjects: 12,
+  workspaceProjects: 0,
   excludePaths: [],
 })
 

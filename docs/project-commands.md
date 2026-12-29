@@ -84,7 +84,7 @@ The host interprets the document, selects tools, launches sessions and verifies 
 
 ### Minimal context
 
-Use one agent for routine work outside BRD orchestration. For BRDs, Economy, Balanced and Thorough default to one, two and four concurrent assignments. The maximum is twelve. The agent can request a single item with `arnstack flow brief <id>`. The full record is opt-in. Report incremental token counts using `--tokens N` on plan or result commands. Count each parent and sub-agent call once, including retries. Unknown usage stays unmeasured. Reaching the configured threshold pauses new starts. In-flight work can still report. The CLI cannot stop a provider mid-request. With approval, set a new total using `arnstack flow budget N`.
+Use one agent for routine work outside BRD orchestration. For BRDs, Economy, Balanced and Thorough default to one, two and four concurrent assignments. The maximum is twelve. The agent can request a single item with `arnstack flow brief <id> --compact`. For checks, read evidence from the matching scope row and look up any omitted condition in `requirements` by ID. Omit `--compact` for the full brief. Report incremental token counts using `--tokens N` on plan or result commands. Count each parent and sub-agent call once, including retries. Unknown usage stays unmeasured. Reaching the configured threshold pauses new starts. In-flight work can still report. The CLI cannot stop a provider mid-request. With approval, set a new total using `arnstack flow budget N`.
 
 ### Acceptance and recovery
 

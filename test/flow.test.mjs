@@ -15,7 +15,7 @@ function fixture(t, brief = '# Order form\nR1 one order. R2 retry. Confidential 
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const cwd = join(temp, 'new project')
   mkdirSync(cwd)
-  const env = { PATH: process.env.PATH, HOME: temp, DISABLE_TELEMETRY: '1', CI: '1' }
+  const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp, DISABLE_TELEMETRY: '1', CI: '1' }
   const write = (file, text) => writeFileSync(join(cwd, file), text)
   write('brief.md', brief)
   const call = (command, input, error) => {
@@ -100,6 +100,41 @@ test('managed briefs cover existing consumers, side effects and UI consistency',
   const exercise = condition('test')
   assert.match(exercise, /existing workflows.*side effects.*rendered states/)
   assert.doesNotMatch(exercise, /security checks/)
+})
+
+test('compact check briefs keep requirements, dependencies and evidence without repeating criteria', t => {
+  const { call, pass } = fixture(t)
+  const exact = 'Create one order per retry key. Verify the stored order ID survives retries and that stock is reserved once.'
+  call('run brief.md --budget 9000')
+  call('flow scope', { R1: exact, R2: 'Recover from errors' })
+  call('flow plan', { ...spec, items: [{ ...spec.items[0], condition: exact }, spec.items[1]] })
+  const brief = id => JSON.parse(call('flow brief ' + id + ' --compact'))
+  assert.equal(brief('plan-review').scope.length, 2)
+  const reservation = call('flow reserve plan-review')
+  const { request } = JSON.parse(call('status --compact')).active[0]
+  assert.ok(reservation.includes('plan-review #1 launching ' + request))
+  call('flow attach plan-review 1 planner')
+  call('flow report plan-review 1 reviewed')
+  call('flow accept plan-review 1 approved')
+  pass('api', 'worker-one')
+  assert.deepEqual(brief('ui').dependencies, [['api', exact, 'verified']])
+  pass('ui', 'worker-two')
+  for (const id of ['review', 'test']) {
+    const raw = call('flow brief ' + id)
+    const full = JSON.parse(raw)
+    const small = brief(id)
+    assert.ok(JSON.stringify(small).length < raw.length)
+    assert.equal(JSON.stringify(small).split(exact).length, 2)
+    for (const key of ['design', 'requirements', 'source', 'routing', 'remaining', 'item']) {
+      assert.deepEqual(small[key], full[key])
+    }
+    const expanded = small.scope.map(row => [row.id, row.condition ?? small.requirements[row.requirement], row.evidence])
+    assert.deepEqual(expanded, full.dependencies)
+    assert.equal(small.scope[1].condition, 'Retry on error')
+    assert.deepEqual(small.scope[1].after, ['plan-review', 'api'])
+    assert.deepEqual(small.dependencies, [])
+    assert.equal(call('flow brief ' + id), raw, 'compact output cannot change the saved run')
+  }
 })
 
 test('budget, retry limit, dependency validation and stale attempts', t => {

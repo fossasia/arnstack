@@ -424,7 +424,7 @@ export function orchestrate([command, ...argv]) {
     const guidance = projectGuidance(root)
     const learned = recall(root, state)
     const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length || learned.notes?.length
-    return JSON.stringify({ design: current.design, item: brief, dependencies,
+    const result = { design: current.design, item: brief, dependencies,
       routing: recommend(item, current.roles),
       ...(hasMemory && { memory: learned }),
       ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
@@ -435,7 +435,22 @@ export function orchestrate([command, ...argv]) {
       ...(isGate(item) && (!phase || phase === current.phases.at(-1)) && { scope: current.items.filter(i => !isGate(i))
         .map(({ id, requirement, condition, lead, after, phase }) => ({ id, requirement, condition, lead, after, phase })),
         ...(current.phases && { phases: current.phases.map(({ id, title, goal }) => ({ id, title, goal })) }) }),
-      ...(current.budget && { remaining: Math.max(0, current.budget - current.used) }) })
+      ...(current.budget && { remaining: Math.max(0, current.budget - current.used) }) }
+    // A check can otherwise repeat a criterion in requirements, scope and
+    // dependencies. Keep the original requirements and distinct conditions.
+    if (values.compact && result.scope) {
+      const rows = new Map(result.scope.map(row => [row.id, row]))
+      result.dependencies = dependencies.filter(([id, , evidence]) => {
+        const row = rows.get(id)
+        if (!row) return true
+        row.evidence = evidence
+        return false
+      })
+      for (const row of result.scope) {
+        if (row.condition === result.requirements?.[row.requirement]) delete row.condition
+      }
+    }
+    return JSON.stringify(result)
   } else if (command === 'flow') {
     run = update(dir, file, current => {
       if (!current) fail('No run. Start with arnstack run BRD.md')

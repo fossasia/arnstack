@@ -16,7 +16,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const home = join(root, 'home')
   mkdirSync(home)
-  const env = { HOME: home, PATH: process.env.PATH, CI: '1', ARNSTACK_LOCK_WAIT_MS: '15000' }
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, CI: '1', ARNSTACK_LOCK_WAIT_MS: '15000' }
   const run = (cwd, args, { expected = 0, extraEnv } = {}) => {
     const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', env: { ...env, ...extraEnv } })
     assert.equal(result.status, expected, result.stderr + result.stdout)
@@ -255,17 +255,36 @@ test('markdown export includes only the pools the scope selects', t => {
   for (const text of ['Alpha-only', 'Beta-only', 'Global note']) assert.match(all, new RegExp(text))
 })
 
-test('flow briefs carry no notes while memory is paused and no project notes for excluded paths', t => {
-  const { json, run, repo, home, root } = fixture(t)
-  const app = repo('app', { 'package.json': '{"name":"app"}' })
-  run(app, ['init'])
+test('full and compact briefs respect memory pause and project exclusions for every record type', t => {
+  const { json, run, repo, root } = fixture(t)
+  const app = repo('app', {
+    'BRD.md': 'R1 confirm the order',
+    'plan.json': JSON.stringify({ design: 'order checks', items: [
+      { id: 'api', requirement: 'R1', condition: 'Confirm the order' },
+    ] }),
+  })
+  run(app, ['run'])
+  run(app, ['flow', 'plan', '--file', 'plan.json'])
   json(app, ['memory', 'note', 'Project note for the brief'])
   json(app, ['memory', 'note', 'Global note for the brief', '--global'])
-  const brief = extraEnv => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
-    `import { recall } from ${JSON.stringify(resolve('skills/orchestrator/scripts/project.mjs'))}; console.log(JSON.stringify(recall(${JSON.stringify(app)}, {})))`],
-  { env: { HOME: home, PATH: process.env.PATH, ...extraEnv }, encoding: 'utf8' }))
-  assert.deepEqual(brief().notes.map(n => n.scope).sort(), ['global', 'project'])
-  assert.equal(brief({ ARNSTACK_MEMORY: 'off' }).notes, undefined)
+  json(app, ['memory', 'learn', 'verify', 'Run order tests', '--evidence', 'passed'])
+  json(app, ['memory', 'lesson', 'double charge', 'Keep orders idempotent'])
+  const pref = json(app, ['memory', 'lesson', 'verification', 'Run focused tests', '--scope', 'global'])
+  json(app, ['memory', 'promote', pref.candidate.id, '--yes'])
+  const brief = (args, extraEnv) => json(app, ['flow', 'brief', 'api', ...args], { extraEnv }).memory
+  for (const args of [[], ['--compact']]) {
+    const memory = brief(args)
+    assert.deepEqual(memory.notes.map(n => n.scope).sort(), ['global', 'project'])
+    assert.equal(memory.verifiedFacts[0].value, 'Run order tests')
+    assert.equal(memory.lessons[0].rule, 'Keep orders idempotent')
+    assert.equal(brief(args, { ARNSTACK_MEMORY: 'off' }), undefined)
+  }
   json(app, ['memory', 'config', 'excludePaths', root])
-  assert.deepEqual(brief().notes.map(n => n.scope), ['global'])
+  for (const args of [[], ['--compact']]) {
+    const memory = brief(args)
+    assert.deepEqual(memory.notes.map(n => n.scope), ['global'])
+    assert.equal(memory.globalPreferences[0].rule, 'Run focused tests')
+    assert.deepEqual(memory.verifiedFacts, [])
+    assert.deepEqual(memory.lessons, [])
+  }
 })
