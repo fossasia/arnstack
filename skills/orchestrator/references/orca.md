@@ -17,7 +17,7 @@ Keep one Run per objective and one Task per assignment. For a new local Run use 
 Follow [dispatch](dispatch.md). Write each spec with a file tool. Use `--spec-file`, `--body-file` and `--note-file` for multiline text. Never use heredocs or here-strings. For example, reserve an assignment and start a new local Task once. For an existing Task, replace `--spec-file <path>` with `--task <task_id>`.
 
 ```text
-arnstack flow reserve <item> --compact
+arnstack flow reserve <item> --receipt
 ORCA orchestration worker-start --environment local --run <run_id> --spec-file <path> --worktree current --agent <agent>
 arnstack flow attach <item> <attempt> <session_handle>
 ```

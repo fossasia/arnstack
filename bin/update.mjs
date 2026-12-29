@@ -45,7 +45,7 @@ const refreshSkills = 'To refresh skills, repeat your original install command w
 
 function canPrompt(args) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return false
-  if (args.some(arg => ['--yes', '--dry-run', '--json', '--compact'].includes(arg))) return false
+  if (args.some(arg => ['--yes', '--dry-run', '--json', '--compact', '--receipt'].includes(arg))) return false
   // -y may follow other boolean short flags, as in -gy or -ly.
   if (args.some(arg => /^-[gl]*y/.test(arg))) return false
   if (args[0] === 'org' && args[1] === 'mcp') return false

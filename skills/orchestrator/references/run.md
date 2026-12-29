@@ -1,6 +1,6 @@
 # BRD to delivery
 
-The parent runs `arnstack`. If unavailable or missing `flow audit`, substitute `node /absolute/path/to/orchestrator/scripts/run.mjs` from the installed skill (Node.js 22.20+, no dependencies). If neither works, use a host-private equivalent. Claim recovery only with a durable record. Repeat `--goal name` on every command for a named run.
+The parent runs `arnstack`. If unavailable or missing `flow audit` or `--receipt`, use `node /absolute/path/to/orchestrator/scripts/run.mjs` from the installed skill (Node 22.20+, no dependencies). If both fail, use a host-private equivalent. Recovery requires a durable record. For named runs always include `--goal name`.
 
 ## Capture and plan
 

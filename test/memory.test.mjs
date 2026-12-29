@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { durableBullets, foldSessions } from '../skills/orchestrator/scripts/memory.mjs'
 import { formatOutput, isSlashCommand, mergeHooks, mergeRulesBlock, normalizeInput, transcriptFiles } from '../skills/orchestrator/scripts/memory-hooks.mjs'
 import { acquireFileLock, rank, redact, relativePath, sanitizeRemote, similarity, tokens } from '../skills/orchestrator/scripts/memory-store.mjs'
@@ -236,7 +237,7 @@ test('a session preview suppresses only the shown goal and keeps later evidence 
     hook('codex', 'prompt', { ...source, prompt })
   }
   const start = hook('plain', 'session-start', reader)
-  assert.ok(start.includes(goal))
+  assert.ok(start.includes('first saved goal: "' + goal + '"'))
   assert.ok(!start.includes(hidden))
   const ask = prompt => hook('plain', 'prompt', { ...reader, prompt })
   assert.equal(ask(goal), '')
@@ -906,7 +907,7 @@ test('budgets hold for every size, prompts that start with a path are kept, and 
   assert.deepEqual(transcriptFiles(transcript, 'C:\\Users\\kan\\proj'), ['src/win.ts'])
 })
 
-test('session end returns quickly and daily maintenance runs on its own', t => {
+test('session end returns quickly and daily maintenance runs on its own', async t => {
   const { json, hook, repo, store } = fixture(t)
   const app = repo('app', { 'package.json': '{"name":"app"}' })
   json(app, ['memory', 'note', 'Duplicate fact about caching layers'])
@@ -918,7 +919,10 @@ test('session end returns quickly and daily maintenance runs on its own', t => {
   const started = Date.now()
   hook('codex', 'session-end', { session_id: 'e', cwd: app })
   assert.ok(Date.now() - started < 5000)
-  for (let i = 0; i < 150 && JSON.parse(readFileSync(path, 'utf8')).items.length > 1; i++) execFileSync('sleep', ['0.1'])
+  // Deduplication precedes the snapshot refresh and completion marker.
+  const claim = join(store, 'global/maintenance.json')
+  for (let i = 0; i < 150 && existsSync(claim); i++) await delay(100)
+  assert.ok(!existsSync(claim))
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).items.length, 1)
   assert.ok(existsSync(join(store, 'global/last-compact.json')))
 })

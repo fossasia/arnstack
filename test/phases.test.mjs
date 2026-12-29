@@ -147,6 +147,10 @@ test('default local delivery advances through all phases and audits the entire c
   assert.deepEqual(compact.scope.map(({ id, phase, after }) => [id, phase, after]),
     final.scope.map(({ id, phase, after }) => [id, phase, after]))
   assert.equal(compact.scope.find(row => row.id === 'ui').evidence, 'verified')
+  const { shared, assignments } = JSON.parse(call('flow brief data-review checkout-review --compact'))
+  assert.ok(!('scope' in shared) && !('phases' in shared))
+  assert.deepEqual({ ...shared, ...assignments[0] }, JSON.parse(call('flow brief data-review --compact')))
+  assert.deepEqual({ ...shared, ...assignments[1] }, compact)
   pass('checkout-review')
   pass('checkout-test')
   assert.equal(state().phase, 'audit')

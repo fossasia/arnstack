@@ -123,10 +123,17 @@ test('compact check briefs keep requirements, dependencies and evidence without 
   pass('api', 'worker-one')
   assert.deepEqual(brief('ui').dependencies, [['api', exact, 'verified']])
   pass('ui', 'worker-two')
+  const pair = JSON.parse(call('flow brief test review --compact'))
+  assert.deepEqual(pair.assignments.map(row => row.item.id), ['test', 'review'])
+  assert.deepEqual(pair.shared.scope, brief('review').scope)
+  assert.deepEqual(pair.shared.memory, plan.memory)
   for (const id of ['review', 'test']) {
     const raw = call('flow brief ' + id)
     const full = JSON.parse(raw)
     const small = brief(id)
+    const assignment = pair.assignments.find(row => row.item.id === id)
+    assert.ok(!('scope' in assignment))
+    assert.deepEqual({ ...pair.shared, ...assignment }, small)
     assert.ok(JSON.stringify(small).length < raw.length)
     assert.equal(JSON.stringify(small).split(exact).length, 2)
     for (const key of ['design', 'requirements', 'source', 'routing', 'remaining', 'item']) {
@@ -141,6 +148,50 @@ test('compact check briefs keep requirements, dependencies and evidence without 
     assert.deepEqual(small.dependencies, [])
     assert.equal(call('flow brief ' + id), raw, 'compact output cannot change the saved run')
   }
+})
+
+test('compact briefs keep different prerequisites separate and reject ambiguous groups', t => {
+  const { call, pass } = fixture(t)
+  call('run brief.md')
+  call('flow plan', spec)
+  pass('plan-review', 'planner')
+  pass('api', 'worker-one')
+  const { shared, assignments } = JSON.parse(call('flow brief api ui --compact'))
+  assert.ok(!('dependencies' in shared))
+  assert.deepEqual(assignments[0].dependencies, [])
+  assert.deepEqual(assignments[1].dependencies, [['api', spec.items[0].condition, 'verified']])
+  for (const row of assignments) {
+    assert.deepEqual({ ...shared, ...row }, JSON.parse(call('flow brief ' + row.item.id + ' --compact')))
+  }
+  call('flow brief api missing --compact', null, /Unknown item/)
+  call('flow brief api api --compact', null, /unique/)
+  call('flow brief api ui', null, /one item/)
+  call('flow history api ui --compact', null, /one item/)
+})
+
+test('a reservation receipt identifies only the requested launch, including on retry', t => {
+  const { call, pass } = fixture(t)
+  call('run brief.md --parallel 2')
+  call('flow plan', { ...spec, items: spec.items.map(item => ({ ...item, after: [] })) })
+  pass('plan-review', 'planner')
+  call('flow reserve api')
+  call('flow reserve ui --compact --receipt', null, /--receipt/)
+  call('flow reserve ui --json --receipt', null, /--receipt/)
+  call('flow start ui worker --receipt', null, /--receipt/)
+  const reserve = () => JSON.parse(call('flow reserve ui --receipt'))
+  const first = reserve()
+  assert.deepEqual(first, { id: 'ui', attempt: 1, status: 'launching', request: first.request })
+  assert.equal(first.request, JSON.parse(call('flow history ui')).history[0].request)
+  assert.ok(first.request)
+  call('flow reserve ui --receipt', null, /waiting/)
+  call('flow failed ui 1 unavailable')
+  call('flow retry ui 1 restored')
+  const retry = reserve()
+  assert.notEqual(retry.request, first.request)
+  assert.equal(retry.attempt, 2)
+  const { active } = JSON.parse(call('status --compact'))
+  assert.deepEqual(active.map(item => item.id), ['api', 'ui'])
+  assert.deepEqual(retry, active[1])
 })
 
 test('budget, retry limit, dependency validation and stale attempts', t => {

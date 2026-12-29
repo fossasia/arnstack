@@ -40,9 +40,10 @@ arnstack flow scope|audit [--file path]  (JSON keyed by requirement ID, defaults
 arnstack flow plan|revise [--file path]  (plan JSON, defaults to stdin)
 arnstack flow gap <item-id> <requirement-id> "<condition>"
 arnstack flow brief <id> [--compact]
+arnstack flow brief <id> <id>... --compact
 arnstack flow history|block|reopen|budget|finish
 arnstack flow report|accept|reject|failed <id> <attempt> "<evidence>" [--request-id ID]
-arnstack flow reserve <id> [--provider name] [--model name] [--workspace label]
+arnstack flow reserve <id> [--receipt | --compact | --json] [--provider name] [--model name] [--workspace label]
 arnstack flow start <id> <handle> | attach <id> <attempt> <handle>
 arnstack flow ask|answer <id> <key> "<question or answer>"
 arnstack flow delegate|lost|retry|cancel|reset|abandon|cleanup <id> <attempt> "<evidence>"

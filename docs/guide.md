@@ -79,7 +79,7 @@ When a newer version is available, the global npm CLI shows both versions and as
 
 If your CLI predates the prompt, update it manually with `npm install -g arnstack@latest`. For a one-off run, use `npx --yes arnstack@latest` in place of `arnstack`.
 
-Arnstack caches successful npm checks for 24 hours. Set `NO_UPDATE_NOTIFIER=1` to skip checks and notices. CI, memory hooks and commands with redirected stderr already skip them. Piped commands, dry runs and commands with `--yes`, `--json` or `--compact` can show a notice on stderr but never wait for an update decision.
+Arnstack caches successful npm checks for 24 hours. Set `NO_UPDATE_NOTIFIER=1` to skip checks and notices. CI, memory hooks and commands with redirected stderr already skip them. Piped commands, dry runs and commands with `--yes`, `--json`, `--compact` or `--receipt` can show a notice on stderr but never wait for an update decision.
 
 Refresh skills by repeating your original command in the same scope. Keep your agent, skill, prefix and memory options. For example, if you installed only Learn for Codex without hooks, use `arnstack install --global --agent codex --skill learn --no-memory`. Omitting those options selects the defaults and can enable memory hooks. Preview with `--dry-run`, preserve custom edits and restart affected sessions. Repeat project installs in each selected project.
 
@@ -620,7 +620,7 @@ The parent reserves an assignment **before** asking the host to launch it. A res
 For example, suppose `api` is ready in the default goal and the first launch times out.
 
 ```sh
-arnstack flow reserve api --provider codex --workspace isolated --compact
+arnstack flow reserve api --provider codex --workspace isolated --receipt
 # Use the returned request ID with the host. If the reply is lost:
 arnstack flow lost api 1 "Launch timed out"
 arnstack flow history api
@@ -674,9 +674,11 @@ Routing in a host-managed flow is advisory. The host starts sessions and selects
 
 For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status --compact` for a summary and `arnstack flow brief <id> --compact` for a single assignment. Reserve `status --json` and full logs for recovery or investigation.
 
+When several independent items are ready together, read them once. For example, `arnstack flow brief review test --compact` returns `shared` and an ordered `assignments` list. Combine `shared` with the entry whose `item.id` matches the worker to recover its individual compact brief. Only identical fields move into `shared`. Send each worker its own assignment. Reading briefs does not take a slot or authorize a launch.
+
 In a compact review or test brief, look for evidence on each `scope` row. A `null` value means this brief supplies no proof for that item. A remembered fact cannot verify current work. If a row omits `condition`, use `requirements[row.requirement]`. Distinct conditions and prerequisites outside that scope stay explicit. For example, if R1 and its assigned task both say “Retries create one order”, the brief prints the criterion once under R1. Omit `--compact` to keep the original `dependencies` tuples and all conditions.
 
-For routine writes such as `arnstack flow reserve api`, the one-line reply already includes the attempt and request ID. Use `--compact` when a host needs structured status, including budget counters and outstanding resources.
+Reserve one item at a time. `arnstack flow reserve api --receipt` returns only the new launch as JSON with `id`, `attempt`, `status` and `request`. Keep the request ID for host deduplication. On a lost reply, check `arnstack status --compact` and `arnstack flow history api` before retrying. Omit the flag for the usual one-line reply or use `--compact` for structured status including other assignments, budget counters and outstanding resources.
 
 The budget uses **reported usage**. Supply each incremental count once with `--tokens N` on a plan, delegate or result command. Include parent and sub-agent calls, retries and reviews. Unknown usage stays unmeasured. Add `--cached-tokens N` with `--tokens` to record the cached share; status reports cached totals, usage per tier and attempts with no reported usage. To summarize finished goals, pipe `arnstack resume --json` output (one run or a JSON array) into `node skills/orchestrator/scripts/benchmark.mjs`. It reports totals, tokens per delivered goal and first-pass rate, and exits 1 and lists attempts with no reported usage rather than counting them as zero. The CLI can pause new starts, but it cannot interrupt an in-flight provider request or enforce a provider billing limit.
 
@@ -714,7 +716,7 @@ The initial plan accepts 1–100 implementation items. Each needs a unique ID, r
 | `audit` | Pipe verified evidence for every requirement as a JSON object keyed by ID. |
 | `plan` | Read a design and ordered items as JSON from standard input. |
 | `revise` | Submit a corrected plan after a failed plan review and before implementation begins. |
-| `brief <id>` | Return the design, one assignment and its implementation dependencies. |
+| `brief <id>` | Return the design, one assignment and its implementation dependencies. With `--compact`, list multiple IDs to share identical fields. |
 | `reserve <id>` | Allocate a request ID and slot. Optional labels are `--provider`, `--model` and `--workspace`. |
 | `attach <id> <attempt> <handle>` | Bind the returned session to a reservation or recover the original session. |
 | `start <id> <handle>` | Register an existing session with no prior reservation. |

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { context, precheck, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, observe, pending, record, recover, resources } from './dispatch.mjs'
 import { recommend } from './routing.mjs'
@@ -341,10 +341,65 @@ function checkFresh(run, root) {
   }
 }
 
+function assignmentBrief(current, item, guidance, learned, compact) {
+  const { history, snapshot: checkout, ...brief } = item
+  if (item.mode === 'review') {
+    brief.condition += ' If explicitly requested or if the change directly or indirectly affects payments, rewards or sign-in, apply the review checklist’s security checks within this review. Cite evidence and gaps for each affected path.'
+  }
+  if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject' && entry.failure !== 'stale')?.note
+  const owner = current.items.find(i => i.id === item.lead)
+  if (owner) brief.scope = owner.delegation ?? owner.evidence
+  const phase = current.phases?.find(p => p.id === item.phase)
+  if (phase) brief.phase = { id: phase.id, title: phase.title, goal: phase.goal, ...(phase.issue && { issue: phase.issue }) }
+  if (item.mode === 'team-lead') brief.children = current.items.filter(i => i.lead === item.id)
+    .map(({ id, requirement, condition }) => ({ id, requirement, condition }))
+  const dependencies = current.items.filter(i => i.id !== 'plan-review' && item.after.includes(i.id) && !(i.gate && i.phase))
+    .map(i => [i.id, i.condition, i.evidence])
+  const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length || learned.notes?.length
+  const result = { design: current.design, item: brief, dependencies,
+    routing: recommend(item, current.roles),
+    ...(hasMemory && { memory: learned }),
+    ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
+    ...(guidance.projectSkills.length && { projectSkills: guidance.projectSkills }),
+    ...(isGate(item) && { source: current.brd, requirements: current.requirements }),
+    ...(item.gate && phase && phase !== current.phases.at(-1) && { scope: current.items.filter(i => i.phase === phase.id && !i.gate)
+      .map(({ id, requirement, condition }) => ({ id, requirement, condition })) }),
+    ...(isGate(item) && (!phase || phase === current.phases.at(-1)) && { scope: current.items.filter(i => !isGate(i))
+      .map(({ id, requirement, condition, lead, after, phase }) => ({ id, requirement, condition, lead, after, phase })),
+      ...(current.phases && { phases: current.phases.map(({ id, title, goal }) => ({ id, title, goal })) }) }),
+    ...(current.budget && { remaining: Math.max(0, current.budget - current.used) }) }
+  // A check can otherwise repeat a criterion in requirements, scope and
+  // dependencies. Keep the original requirements and distinct conditions.
+  if (compact && result.scope) {
+    const proofs = new Map(dependencies.map(([id, , evidence]) => [id, evidence]))
+    result.scope = result.scope.map(({ id, requirement, condition, ...details }) => {
+      // Put proof next to its requirement. Memory cannot verify current work.
+      const evidence = proofs.get(id) ?? null
+      proofs.delete(id)
+      return { id, requirement, ...(condition !== result.requirements?.[requirement] && { condition }),
+        evidence, ...details }
+    })
+    result.dependencies = dependencies.filter(([id]) => proofs.has(id))
+  }
+  return result
+}
+
+// Share a field only when applying it to every assignment reconstructs each
+// individual brief. Checks in different phases can have different scope or proof.
+function groupBriefs(assignments) {
+  const shared = {}
+  for (const [key, value] of Object.entries(assignments[0])) {
+    if (key === 'item' || !assignments.every(row => isDeepStrictEqual(row[key], value))) continue
+    shared[key] = value
+    for (const row of assignments) delete row[key]
+  }
+  return { shared, assignments }
+}
+
 export function orchestrate([command, ...argv]) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     goal: { type: 'string', default: 'main' }, json: { type: 'boolean' },
-    'request-id': { type: 'string' }, file: { type: 'string' }, precheck: { type: 'string' },
+    receipt: { type: 'boolean' }, 'request-id': { type: 'string' }, file: { type: 'string' }, precheck: { type: 'string' },
     parallel: { type: 'string' }, budget: { type: 'string' }, tokens: { type: 'string' },
     delivery: { type: 'string' }, host: { type: 'string' }, compact: { type: 'boolean' }, track: { type: 'string' },
     provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' },
@@ -360,6 +415,8 @@ export function orchestrate([command, ...argv]) {
   if ('precheck' in values && (command !== 'run' || !values.precheck)) fail('Use run --precheck <executable-path>.')
   if (['provider', 'model', 'workspace', 'tier', 'reasoning'].some(key => key in values) &&
       (command !== 'flow' || !['reserve', 'start'].includes(positionals[0]))) fail('Record placement with reserve or start.')
+  if (values.receipt && (command !== 'flow' || positionals[0] !== 'reserve' || positionals.length !== 2 || values.compact || values.json))
+    fail('Use flow reserve <id> --receipt without --compact or --json.')
   if (values.compact && values.json) fail('Choose --compact or --json.')
   if (!idPattern.test(goal)) fail('Use a lowercase goal ID.')
   if ((values.tokens || values['cached-tokens']) && command !== 'flow') fail('Only flow results can record usage.')
@@ -402,54 +459,22 @@ export function orchestrate([command, ...argv]) {
   } else if (command === 'flow' && ['brief', 'history'].includes(positionals[0])) {
     const current = read(join(dir, file))
     if (!current) fail('No run.')
-    if (values.tokens || values['cached-tokens'] || positionals.length !== 2) fail('Supply one item ID.')
-    const item = current.items.find(i => i.id === positionals[1])
-    if (!item) fail('Unknown item.')
-    if (positionals[0] === 'history') return JSON.stringify({ id: item.id, status: item.status,
-      attempt: item.attempt, handle: item.handle, resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
-    checkFresh(current, root)
-    const { history, snapshot: checkout, ...brief } = item
-    if (item.mode === 'review') {
-      brief.condition += ' If explicitly requested or if the change directly or indirectly affects payments, rewards or sign-in, apply the review checklist’s security checks within this review. Cite evidence and gaps for each affected path.'
+    const [action, ...ids] = positionals
+    if (values.tokens || values['cached-tokens'] || !ids.length || (ids.length > 1 && (action === 'history' || !values.compact)))
+      fail('Supply one item ID. Use flow brief <id> <id> --compact for a group.')
+    if (new Set(ids).size !== ids.length) fail('Use unique item IDs.')
+    const items = ids.map(id => current.items.find(item => item.id === id))
+    if (items.includes(undefined)) fail('Unknown item.')
+    if (action === 'history') {
+      const [item] = items
+      return JSON.stringify({ id: item.id, status: item.status, attempt: item.attempt, handle: item.handle,
+        resources: resources(item), decisions: item.decisions, history: item.history ?? [] })
     }
-    if (item.failures) brief.lastRejection = history?.findLast(entry => entry.event === 'reject' && entry.failure !== 'stale')?.note
-    const owner = current.items.find(i => i.id === item.lead)
-    if (owner) brief.scope = owner.delegation ?? owner.evidence
-    const phase = current.phases?.find(p => p.id === item.phase)
-    if (phase) brief.phase = { id: phase.id, title: phase.title, goal: phase.goal, ...(phase.issue && { issue: phase.issue }) }
-    if (item.mode === 'team-lead') brief.children = current.items.filter(i => i.lead === item.id)
-      .map(({ id, requirement, condition }) => ({ id, requirement, condition }))
-    const dependencies = current.items.filter(i => i.id !== 'plan-review' && item.after.includes(i.id) && !(i.gate && i.phase))
-      .map(i => [i.id, i.condition, i.evidence])
+    checkFresh(current, root)
     const guidance = projectGuidance(root)
     const learned = recall(root, state)
-    const hasMemory = learned.globalPreferences.length || learned.verifiedFacts.length || learned.lessons.length || learned.notes?.length
-    const result = { design: current.design, item: brief, dependencies,
-      routing: recommend(item, current.roles),
-      ...(hasMemory && { memory: learned }),
-      ...(guidance.projectRules.length && { projectRules: guidance.projectRules }),
-      ...(guidance.projectSkills.length && { projectSkills: guidance.projectSkills }),
-      ...(isGate(item) && { source: current.brd, requirements: current.requirements }),
-      ...(item.gate && phase && phase !== current.phases.at(-1) && { scope: current.items.filter(i => i.phase === phase.id && !i.gate)
-        .map(({ id, requirement, condition }) => ({ id, requirement, condition })) }),
-      ...(isGate(item) && (!phase || phase === current.phases.at(-1)) && { scope: current.items.filter(i => !isGate(i))
-        .map(({ id, requirement, condition, lead, after, phase }) => ({ id, requirement, condition, lead, after, phase })),
-        ...(current.phases && { phases: current.phases.map(({ id, title, goal }) => ({ id, title, goal })) }) }),
-      ...(current.budget && { remaining: Math.max(0, current.budget - current.used) }) }
-    // A check can otherwise repeat a criterion in requirements, scope and
-    // dependencies. Keep the original requirements and distinct conditions.
-    if (values.compact && result.scope) {
-      const proofs = new Map(dependencies.map(([id, , evidence]) => [id, evidence]))
-      result.scope = result.scope.map(({ id, requirement, condition, ...details }) => {
-        // Put proof next to its requirement. Memory cannot verify current work.
-        const evidence = proofs.get(id) ?? null
-        proofs.delete(id)
-        return { id, requirement, ...(condition !== result.requirements?.[requirement] && { condition }),
-          evidence, ...details }
-      })
-      result.dependencies = dependencies.filter(([id]) => proofs.has(id))
-    }
-    return JSON.stringify(result)
+    const briefs = items.map(item => assignmentBrief(current, item, guidance, learned, values.compact))
+    return JSON.stringify(briefs.length === 1 ? briefs[0] : groupBriefs(briefs))
   } else if (command === 'flow') {
     run = update(dir, file, current => {
       if (!current) fail('No run. Start with arnstack run BRD.md')
@@ -459,6 +484,10 @@ export function orchestrate([command, ...argv]) {
       if (requestId) current.items.find(i => i.id === positionals[1]).history.at(-1).requestId = requestId
       return current
     })
+    if (values.receipt) {
+      const { id, attempt, status, request } = run.items.find(item => item.id === positionals[1])
+      return JSON.stringify({ id, attempt, status, request })
+    }
     if (positionals[0] === 'finish' && state.learning === 'private') projectCommand(['memory', 'scan'])
   } else {
     run = read(join(dir, file))

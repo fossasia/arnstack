@@ -19,6 +19,8 @@ const mock = `
 function fixture(t, { global = true } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'arnstack-update-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
+  const cwd = join(home, 'project')
+  mkdirSync(cwd)
   const pkgDir = global ? join(home, 'lib/node_modules/arnstack') : resolve('.')
   if (global) {
     mkdirSync(pkgDir, { recursive: true })
@@ -42,14 +44,14 @@ function fixture(t, { global = true } = {}) {
   const run = (args, input, env = {}) => {
     return spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(mock),
       join(pkgDir, 'bin/arnstack.mjs'), ...args], {
-      cwd: home, encoding: 'utf8', input, timeout: 10000,
+      cwd, encoding: 'utf8', input, timeout: 10000,
       env: {
         HOME: home, USERPROFILE: home, NPM_CONFIG_PREFIX: home, PATH: home + delimiter + process.env.PATH,
         DISABLE_TELEMETRY: '1', TTY_IN: '1', TTY_OUT: '1', LATEST: latest, ...env,
       },
     })
   }
-  return { home, run, log: join(home, 'npm.log') }
+  return { home, cwd, run, log: join(home, 'npm.log') }
 }
 
 test('declining or pressing Enter continues and asks again on the next command', t => {
@@ -96,6 +98,24 @@ test('a failed update reports the manual command and still runs the original com
   assert.match(result.stderr, /update failed/i)
   assert.match(result.stderr, /npm install -g arnstack@latest/)
   assert.equal(result.stdout, pkg.version + '\n')
+})
+
+test('a launch receipt never waits for a global update decision', t => {
+  const { cwd, run, log } = fixture(t)
+  writeFileSync(join(cwd, 'BRD.md'), 'R1 place order')
+  writeFileSync(join(cwd, 'plan.json'), JSON.stringify({ design: 'Orders', items: [
+    { id: 'api', requirement: 'R1', condition: 'Place order' },
+  ] }))
+  for (const args of [['run', '--compact'], ['flow', 'plan', '--file', 'plan.json', '--compact']]) {
+    const setup = run(args)
+    assert.equal(setup.status, 0, setup.stderr)
+  }
+  const result = run(['flow', 'reserve', 'plan-review', '--receipt'], 'y\n')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /update available/)
+  assert.doesNotMatch(result.stderr, /\[y\/N\]/)
+  assert.ok(!existsSync(log))
+  assert.equal(JSON.parse(result.stdout).id, 'plan-review')
 })
 
 test('automation, pipes and a checkout never update a global install', t => {

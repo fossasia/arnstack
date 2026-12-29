@@ -561,7 +561,7 @@ function sessionLine(s, ids, pool) {
   const part = (value, limit) => preview(ids, partId(pool, value), value, limit)
   const bits = [`- ${shortDate(s.updatedAt)} · ${safe(s.agent, 20)}`]
   const [goal] = intents(s)
-  if (goal) bits.push(`"${part(goal, 110)}"`)
+  if (goal) bits.push(`first saved goal: "${part(goal, 110)}"`)
   if (s.summaryHead) bits.push(`summary: ${part(s.summaryHead, 200)}`)
   else if (s.outcome) bits.push(`→ ${part(s.outcome, 180)}`)
   if (Array.isArray(s.files) && s.files.length) {
