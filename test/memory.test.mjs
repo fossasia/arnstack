@@ -256,6 +256,36 @@ test('a session preview suppresses only the shown goal and keeps later evidence 
   assert.ok(manual.text.includes(goal) && manual.text.includes(hidden) && manual.text.includes('Shipping is complete'))
 })
 
+test('a repeated keyword cannot hide an eligible passage in a long outcome', t => {
+  const { hook, repo } = fixture(t)
+  const cwd = repo('invoices')
+  for (const [prefix, tail, query] of [
+    ['retry '.repeat(13), 'invoice carrier', 'retry invoice carrier'],
+    ['retry tax '.repeat(7), 'invoice carrier ship', 'retry tax invoice carrier ship return'],
+  ]) {
+    const outcome = prefix + 'run '.repeat(75) + tail
+    hook('codex', 'stop', { cwd, session_id: 'source', last_assistant_message: outcome })
+    const ask = prompt => hook('plain', 'prompt', { cwd, session_id: 'reader', prompt })
+    assert.equal(ask(query + ' vendor charges payments tracking returns'), '')
+    assert.ok(ask(query).includes(tail), query)
+    assert.equal(ask(query), '')
+  }
+})
+
+test('weak matches cannot crowd a relevant note out of prompt recall', t => {
+  const { hook, repo, store } = fixture(t)
+  const cwd = repo('shipping')
+  const dir = join(store, 'global')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const text = 'Invoice carrier references belong in the shipment record and must stay unchanged on redelivery'
+  const items = Array.from({ length: 40 }, (_, i) => ({ id: String(i), text: (i % 2 ? 'invoice ' : 'carrier ') + i }))
+  items.push({ id: 'policy', text })
+  writeFileSync(join(dir, 'notes.json'), JSON.stringify({ items }))
+  const ask = () => hook('plain', 'prompt', { cwd, session_id: 'reader', prompt: 'retry invoice carrier' })
+  assert.ok(ask().includes(text))
+  assert.equal(ask(), '')
+})
+
 test('agent completion events do not trigger recall or replace the last human prompt', t => {
   const { hook, json, repo } = fixture(t)
   const cwd = repo('delivery')

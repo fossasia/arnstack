@@ -354,6 +354,15 @@ function sessionParts(s) {
     .filter(text => typeof text === 'string' && text)
 }
 
+const roundedScore = score => Math.round(score * 100) / 100
+
+// Untyped windows come from session captures. Repeating a few words in a
+// conversation can produce a high score without covering enough of the query.
+function matchesPrompt({ type = 'session', matched, coverage, score }) {
+  if (type === 'project' || matched < 2) return false
+  return coverage >= 0.4 || (type !== 'session' && type !== 'history' && roundedScore(score) >= 3)
+}
+
 // For a long capture, keep one matching passage. Overlap protects phrases
 // that straddle a cutoff, including a result at the very end of the field.
 function sessionPassage(part, query) {
@@ -362,7 +371,7 @@ function sessionPassage(part, query) {
   const windows = []
   for (let i = 0; i < part.length - 300; i += 200) windows.push({ text: part.slice(i, i + 300) })
   windows.push({ text: part.slice(-300) })
-  return rank(windows, query)[0]?.text
+  return rank(windows, query).find(matchesPrompt)?.text
 }
 
 function collectDocuments(scope, cwd, prompt, exclude) {
@@ -444,8 +453,10 @@ export function recall({ query, scope = 'all', cwd, limit = 8, forPrompt = false
   if (!query || !String(query).trim()) throw Error('Provide something to recall.')
   const docs = collectDocuments(scope, cwd, forPrompt && query, exclude)
   for (const doc of docs) doc.boost = (doc.boost ?? 1) * (0.75 + 0.5 * Math.exp(-age(doc.at) / 60))
-  return rank(docs, query).slice(0, limit).map(({ boost, ...doc }) => ({
-    ...doc, score: Math.round(doc.score * 100) / 100, text: oneLine(doc.text, 400),
+  const ranked = rank(docs, query)
+  const hits = forPrompt ? ranked.filter(h => !exclude?.has(h.id) && matchesPrompt(h)) : ranked
+  return hits.slice(0, limit).map(({ boost, ...doc }) => ({
+    ...doc, score: roundedScore(doc.score), text: oneLine(doc.text, 400),
   }))
 }
 
@@ -617,11 +628,7 @@ export function promptContext({ cwd, prompt, exclude = new Set(), pending = [], 
   }
   const query = redact(prompt).replace(/\[(?:private|REDACTED[^\]]*)\]/g, ' ')
   if (tokensOf(query) >= 3 && tokens(query).length >= 2) {
-    const hits = recall({ query, scope: 'all', cwd, limit: 40, forPrompt: true, exclude })
-      .filter(h => !exclude.has(h.id) && !ids.includes(h.id) && h.type !== 'project' && h.matched >= 2)
-      // An incidental pair of keywords in a long conversation is a weak match.
-      .filter(h => h.coverage >= 0.4 || (h.type !== 'session' && h.type !== 'history' && h.score >= 3))
-      .slice(0, 4)
+    const hits = recall({ query, cwd, limit: 4, forPrompt: true, exclude: new Set([...exclude, ...ids]) })
     for (const h of hits) {
       const where = h.project ? `project ${safe(h.project, 60)}` : 'global'
       const label = h.type === 'preference' && h.at ? `promoted ${safe(h.kind || 'preference', 20)}`
