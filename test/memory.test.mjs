@@ -175,6 +175,27 @@ test('start and prompt hooks share only what fit, reset on compaction and preser
     /parcel reconciliation smoke tests/)
 })
 
+test('switching agents keeps one copy of an echoed goal without losing session evidence', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('orders')
+  const saved = 'Stock updates use receipt IDs'
+  const goal = 'Validate confirmation page layout'
+  json(cwd, ['memory', 'note', saved, '--pin'])
+  for (const agent of ['claude', 'codex', 'gemini']) {
+    hook(agent, 'prompt', { cwd, session_id: 'first', prompt: saved })
+    hook(agent, 'prompt', { cwd, session_id: 'second', prompt: goal })
+  }
+  const session = { cwd, session_id: 'new' }
+  const start = hook('plain', 'session-start', session)
+  for (const prompt of [saved, goal]) {
+    assert.equal(start.split(prompt).length, 2)
+    assert.equal(hook('plain', 'prompt', { ...session, prompt }), '')
+  }
+  assert.ok(json(cwd, ['recall', goal]).results.filter(h => h.type === 'session').length >= 3)
+  hook('claude', 'stop', { cwd, session_id: 'first', last_assistant_message: 'Verified no duplicate stock changes' })
+  assert.match(hook('plain', 'session-start', { cwd, session_id: 'after' }), /Verified no duplicate stock changes/)
+})
+
 test('agent completion events do not trigger recall or replace the last human prompt', t => {
   const { hook, json, repo } = fixture(t)
   const cwd = repo('delivery')
@@ -189,7 +210,8 @@ test('agent completion events do not trigger recall or replace the last human pr
   assert.match(child, /Keep the delegated task/)
   assert.doesNotMatch(child, /Fix the delegated task/)
   const prediction = "Predict the human user's next message in their own words, under 20 words. Never mimic automatic notifications."
-  const old = foldSessions({}, [{ id: 'older', prompts: [{ text: msg }, { text: prediction }, { text: prompt }] }])
+  const clipped = msg.slice(0, -1) + '…'
+  const old = foldSessions({}, [{ id: 'older', prompts: [msg, clipped, prediction, prompt].map(text => ({ text })) }])
   assert.equal(old.highlights[0].text, prompt)
   assert.equal(old.terms.task_status, undefined)
   assert.equal(old.terms.predict, undefined)

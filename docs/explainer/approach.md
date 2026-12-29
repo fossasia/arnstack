@@ -15,7 +15,7 @@ Arnstack has three roles, ported from Kiro Crew ([docs/agents-and-skills.md](doc
 | `sub-agent` | `kirocrew-worker` | Owns one item in one mode: build, debug, design, review or test. |
 
 - **Modes, not agents.** There are no fixed reviewer, tester or knowledge agents ([docs/agents-and-skills.md](docs/agents-and-skills.md) §2 and the "Dropped from the previous draft" line in §3). Review and test are work items given to a session that did not write the change.
-- **No standing domain leads.** The skill says to use a team lead per subsystem "only when it owns several related tasks" ([skills/orchestrator/SKILL.md](skills/orchestrator/SKILL.md) line 22). No permanent frontend, AI or testing lead exists anywhere in the role list.
+- **No standing domain leads.** The [orchestrator](../../skills/orchestrator/SKILL.md#choose-the-lightest-authorized-path) uses subsystem leads only for groups of related tasks. No permanent frontend, AI or testing lead exists anywhere in the role list.
 - **Independent checks.** Every managed goal ends with independent review and test. Multi-item plans also get an independent plan review ([docs/agents-and-skills.md](docs/agents-and-skills.md) §2, last paragraph).
 - **Nesting** is capped at depth 2 ([docs/agents-and-skills.md](docs/agents-and-skills.md) §2, "Routing rule").
 
@@ -23,7 +23,7 @@ The runtime differs. Per the project owner, Kiro supplies a live work ledger tha
 
 ## 3. Choosing the lightest path
 
-[skills/orchestrator/SKILL.md](skills/orchestrator/SKILL.md) line 20 ("Choose the lightest authorized path") and [skills/orchestrator/references/team-lead.md](skills/orchestrator/references/team-lead.md) set the order:
+[The orchestrator](../../skills/orchestrator/SKILL.md#choose-the-lightest-authorized-path) and [team lead](../../skills/orchestrator/references/team-lead.md) define the order.
 
 1. A direct session for a routine task.
 2. An orchestrator with one sub-agent per independent line of work.
@@ -48,7 +48,7 @@ Branches and author/checker separation stay the same. The counts were read from 
 What already saves tokens:
 
 - **Lightest path** (section 3).
-- **Small briefs.** Sub-agents get scoped briefs, file locations and acceptance criteria, and return concise status and evidence. Detailed logs are fetched only for failed or disputed checks ([docs/implementation-plan.md](docs/implementation-plan.md) line 80). The parent keeps logs out of its context unless a check fails ([skills/orchestrator/references/run.md](skills/orchestrator/references/run.md) line 23).
+- **Small briefs.** Sub-agents get scoped briefs, file locations and acceptance criteria, and return concise status and evidence. Detailed logs are fetched only for failed or disputed checks ([docs/implementation-plan.md](docs/implementation-plan.md) line 80). The [run procedure](../../skills/orchestrator/references/run.md#deliver) keeps logs out of summaries.
 - **One mode per item.** Each sub-agent loads one skill ([docs/agents-and-skills.md](docs/agents-and-skills.md) §3).
 - **Effort sets concurrency.** Economy 1, Balanced 2, Thorough 4 ([docs/guide.md](docs/guide.md) lines 296 and 414).
 - **A token budget.** `--budget <tokens>` pauses new starts at the reported total ([docs/guide.md](docs/guide.md) lines 444 and 520). It counts only usage the parent reports.
@@ -63,7 +63,7 @@ The fixed cost worth keeping: one implementation item becomes three sessions (bu
 |---|---|
 | [docs/guide.md](docs/guide.md) line 287 | "There is no numeric complexity score, automatic model picker or fixed number of agents per issue." |
 | [docs/guide.md](docs/guide.md) line 417 | Effort "does not select a model or change its reasoning settings." |
-| [skills/orchestrator/references/dispatch.md](skills/orchestrator/references/dispatch.md) line 9 | `--model` on `flow reserve` is a label, "never switches for selecting a live host." |
+| [Dispatch](../../skills/orchestrator/references/dispatch.md#launch) | `--model` on `flow reserve` records the selected model. The host controls placement. |
 | [docs/implementation-plan.md](docs/implementation-plan.md) line 25 | "Never turn on a setting, install a service or substitute a model to make a workflow pass." |
 | [skills/agy-loop/SKILL.md](skills/agy-loop/SKILL.md) line 14 | The only place that picks a model: in T3 Code, a Gemini model the Antigravity instance advertises. A named model is honoured. |
 | [skills/improve/SKILL.md](skills/improve/SKILL.md) line 15 | States the economics (expensive model plans, cheaper models execute) with no mechanism. |

@@ -4,7 +4,7 @@ The parent runs `arnstack`. If unavailable or missing `flow audit`, substitute `
 
 ## Capture and plan
 
-1. Reuse a matching run with `arnstack resume --compact`. Otherwise use `arnstack run BRD.md --compact` or pipe a faithful conversational brief to `arnstack run - --compact` for private storage. Include constraints and unresolved scope. Omit secrets and unrelated chat. Use `--delivery pr` only for requested per-phase PRs. Check relevant project memory when enabled.
+1. Reuse a matching run with `arnstack resume --compact`. Otherwise use `arnstack run BRD.md --compact`. For conversational briefs, save a faithful copy with a file tool in a private directory and pass its path, or send it directly on stdin to `arnstack run - --compact`. Include constraints and unresolved scope. Omit secrets and unrelated chat. Use `--delivery pr` only for requested per-phase PRs. Check relevant project memory when enabled.
 2. Map user outcomes and failure paths to observable criteria. Retain explicit IDs (R1, REQ-1, FR-1, NFR-1, SC-1) and assign stable IDs to unnumbered prose the CLI cannot infer. Cover existing behavior at risk and UI reference screens. Respect exclusions. Decide interfaces, storage, migration and rollback. Honor required plan approvals.
 3. Write JSON with a file tool in a private directory. Avoid heredocs and here-strings. Submit `arnstack flow scope --file PATH` before `arnstack flow plan --file PATH`, once each. Example scope and corresponding plan follow.
 

@@ -148,7 +148,7 @@
       "repository": "https://github.com/stablyai/orca",
       "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/recovery-and-cleanup.md",
-      "file": "skills/orchestrator/references/dispatch.md",
+      "file": "skills/orchestrator/references/recovery.md",
       "sha256": "69478953b972b80d68b90482ae1522f6873de8bfa2abc61e007dedf431d04d9d",
       "modified": true
     },
@@ -156,7 +156,7 @@
       "repository": "https://github.com/stablyai/orca",
       "revision": "4b2e5712f4ddd2a41e2b324a801a224a5962fe03",
       "source": "src/cli/skills/guides/orchestration/references/worker-teardown.md",
-      "file": "skills/orchestrator/references/dispatch.md",
+      "file": "skills/orchestrator/references/recovery.md",
       "sha256": "71e3b4ab261e45fb2e641c3473f5cfb2b96d8462a28aa179f65aa6d4114eb3d7",
       "modified": true
     },

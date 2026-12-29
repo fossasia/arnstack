@@ -251,7 +251,7 @@ export function foldInto(dir, sessions) {
 // both on capture and in older digests, including clipped task IDs.
 export function isHostPrompt(text) {
   return /^\s*Predict the human user's next message in their own words, under 20 words\. Never mimic automatic notifications\b/.test(text) ||
-    /^\s*Delegated task finished\. Read the result with task_status\s+\{\s*"taskId"\s*:\s*"node:delegated-task:[^"\s]+(?:"\s*\}\s*|…)$/.test(text)
+    /^\s*Delegated task finished\. Read the result with task_status\s+\{\s*"taskId"\s*:\s*"node:delegated-task:[^"\s]+(?:"\s*\}\s*|"?\s*…)$/.test(text)
 }
 
 const intents = s => (Array.isArray(s.prompts) ? s.prompts : []).map(p => p?.text)
@@ -328,6 +328,22 @@ export function cleanSummary(summary) {
 // Keep the original key for public recall and use a scoped ID only inside hooks.
 const factId = (projectId, key, value) => 'fact:' + hash(JSON.stringify([projectId, key, value])).slice(0, 20)
 
+// Switching agents can leave several copies of a prompt and a matching
+// saved note. Keep evidence and follow-ups, and all records in manual recall.
+function contextSessions(dir, notes) {
+  const sessions = readSessions(dir)
+  if (!notes) return sessions
+  const seen = new Set(notes.map(n => n.text))
+  return sessions.filter(s => {
+    if (s.summaryHead || s.outcome || s.files?.length) return true
+    const [goal, more] = intents(s)
+    if (more) return true
+    if (!goal || seen.has(goal)) return false
+    seen.add(goal)
+    return true
+  })
+}
+
 function collectDocuments(scope, cwd, forPrompt) {
   const current = resolveProject(cwd)
   const workspace = readWorkspace()
@@ -335,12 +351,13 @@ function collectDocuments(scope, cwd, forPrompt) {
   const add = doc => { if (doc.text && !hasSecret(doc.text)) docs.push(doc) }
 
   if (scope !== 'project') {
-    for (const n of readNotes(globalDir())) {
+    const notes = readNotes(globalDir())
+    for (const n of notes) {
       add({ type: 'note', id: n.id, scope: 'global', kind: n.kind, text: n.text, at: n.updatedAt, boost: n.pinned ? 1.3 : 1 })
     }
     const prefs = readJson(join(base(), 'preferences.json'), { rules: [] })
     for (const r of Array.isArray(prefs?.rules) ? prefs.rules : []) add({ type: 'preference', id: r.id, scope: 'global', kind: r.kind, text: r.rule, at: r.promotedAt, boost: 1.2 })
-    for (const s of readSessions(globalDir()).slice(0, 20)) {
+    for (const s of contextSessions(globalDir(), forPrompt && notes).slice(0, 20)) {
       add({ type: 'session', id: s.id, scope: 'global', text: sessionText(s), at: s.updatedAt, agent: s.agent, cwd: s.cwd })
     }
   }
@@ -360,10 +377,11 @@ function collectDocuments(scope, cwd, forPrompt) {
       add({ type: 'project', id, project: label, root: profile.root,
         text: [profile.name, profile.description, profile.stack?.join(' '), profile.remote].filter(Boolean).join(' · '), at: profile.updatedAt, boost })
     }
-    for (const n of readNotes(dir)) {
+    const notes = readNotes(dir)
+    for (const n of notes) {
       add({ type: 'note', id: n.id, scope: 'project', project: label, kind: n.kind, text: n.text, at: n.updatedAt, boost: boost * (n.pinned ? 1.3 : 1) })
     }
-    for (const s of readSessions(dir).slice(0, 30)) {
+    for (const s of contextSessions(dir, forPrompt && notes).slice(0, 30)) {
       add({ type: 'session', id: s.id, project: label, text: sessionText(s), at: s.updatedAt, agent: s.agent, boost })
     }
     for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: `${l.rule} (${l.cause})`, at: l.observedAt, boost })
@@ -467,7 +485,7 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
     return count
   }
   const { project, settings, disabled } = scopeFor(cwd, config)
-
+  let projectNotes
   if (project && !disabled) {
     const profile = readJson(join(project.dir, 'profile.json'), null) ?? buildProfile(project.root)
     const facts = [
@@ -478,8 +496,8 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
     ].filter(Boolean)
     const intro = [facts.length && '- ' + safe(facts.join(' · '), 400), profile.description && '- About: ' + safe(profile.description, 220)]
     out.section(['', `## This project: ${safe(profile.name, 80)} (${safe(project.root, 200)})`], intro.filter(Boolean).length ? intro : ['- (no profile details)'])
-    const notes = readNotes(project.dir).sort((a, b) => noteScore(b) - noteScore(a))
-    show('### Project notes', notes, noteLine, 12)
+    projectNotes = readNotes(project.dir).sort((a, b) => noteScore(b) - noteScore(a))
+    show('### Project notes', projectNotes, noteLine, 12)
     const learned = [
       ...currentFacts(project.root, settings).map(([k, f]) => ({
         id: factId(project.id, k, f.value), line: `- [fact] ${safe(k, 64)}: ${safe(f.value, 160)}`,
@@ -498,7 +516,7 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
   show(prefCount ? '### Notes' : ['', '## Global (all projects)', '### Notes'], globalNotes, noteLine, 10)
 
   if (history && !disabled) {
-    const sessions = readSessions(project?.dir ?? globalDir())
+    const sessions = contextSessions(project?.dir ?? globalDir(), projectNotes ?? globalNotes)
       .filter(s => s.summaryHead || (s.id !== activeSession && (intents(s).length || s.outcome)))
     show(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], sessions,
       s => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s), 2)
