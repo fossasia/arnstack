@@ -103,7 +103,7 @@ function run(argv, input, env, { cwd, timeoutMs, maxOutputBytes, signal, onPid }
   if (process.platform === 'win32') throw Error('Queue execution requires POSIX process groups.')
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [supervisor], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })
-    let failure, grace, exited = false, bytes = 0
+    let failure, grace, commandCode, exited = false, bytes = 0
     const stdout = [], stderr = []
     function group(sig) {
       if (!child.pid) return
@@ -131,8 +131,11 @@ function run(argv, input, env, { cwd, timeoutMs, maxOutputBytes, signal, onPid }
     }
     child.stdin.on('error', error => { if (error.code !== 'EPIPE') stop(error) })
     child.on('error', stop)
-    child.on('message', ({ error, timeout }) => stop(timeout ? Error('Command timed out.') :
-      Object.assign(Error('Command launch failed (' + error + ').'), { permanent: true })))
+    child.on('message', ({ error, timeout, code }) => {
+      if (code !== undefined) commandCode = code
+      else stop(timeout ? Error('Command timed out.') :
+        Object.assign(Error('Command launch failed (' + error + ').'), { permanent: true }))
+    })
     child.on('exit', () => {
       exited = true
       clearTimeout(grace)
@@ -145,12 +148,12 @@ function run(argv, input, env, { cwd, timeoutMs, maxOutputBytes, signal, onPid }
         child.stderr.destroy()
       }, 1000)
     })
-    child.on('close', code => {
+    child.on('close', () => {
       clearTimeout(timer)
       clearTimeout(grace)
       signal?.removeEventListener('abort', abort)
       if (failure) return reject(failure)
-      resolve({ code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() })
+      resolve({ code: commandCode ?? 1, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() })
     })
     if (child.pid) {
       try {

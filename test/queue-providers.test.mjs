@@ -204,3 +204,25 @@ test('a scheduler crash and a successful command exit each terminate background 
   await delay(1200)
   assert.ok(!existsSync(join(options.cwd, 'orphan')))
 })
+
+test('supervisor reaps background commands even while the scheduler cannot process exit', posix, async t => {
+  const { options } = fixture(t)
+  const script = fileURLToPath(new URL('../bin/queue/child.mjs', import.meta.url))
+  const leader = spawn(process.execPath, [script], {
+    cwd: options.cwd, detached: true, env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
+  })
+  const finished = once(leader, 'close')
+  let status
+  leader.on('message', message => { status = message })
+  let output = ''
+  leader.stdout.on('data', chunk => { output += chunk })
+  // No scheduler callback to kill this group. The child inherits stdout until it exits.
+  leader.send({ argv: ['node', '-e', `
+    require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => console.log("orphan"), 500)'],
+      { stdio: 'inherit' }).unref()
+    process.exitCode = 7
+  `], timeoutMs: 5000 })
+  await finished
+  assert.equal(output, '')
+  assert.deepEqual(status, { code: 7 })
+})
