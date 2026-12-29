@@ -256,7 +256,7 @@ test('a session preview suppresses only the shown goal and keeps later evidence 
   assert.ok(manual.text.includes(goal) && manual.text.includes(hidden) && manual.text.includes('Shipping is complete'))
 })
 
-test('a clipped session goal can return its unseen ending without repeating the preview', t => {
+test('a clipped goal returns only the unseen ending and leaves omitted paths searchable', t => {
   const { hook, json, repo, store } = fixture(t)
   const cwd = repo('freight')
   const first = 'Review daily '.repeat(8) + 'firm '
@@ -268,6 +268,7 @@ test('a clipped session goal can return its unseen ending without repeating the 
   const path = join(store, 'projects', id, 'sessions.json')
   const saved = JSON.parse(readFileSync(path))
   saved.items[0].prompts[0].text = goal.replace('Review daily', 'Review  daily')
+  saved.items[0].files = ['lib/' + 'x'.repeat(87) + '.mjs', 'src/index.mjs']
   writeFileSync(path, JSON.stringify(saved))
   const reader = { cwd, session_id: 'reader' }
   const start = hook('plain', 'session-start', reader)
@@ -279,6 +280,7 @@ test('a clipped session goal can return its unseen ending without repeating the 
   assert.match(tail, /tax records/)
   assert.doesNotMatch(tail, /Review daily/)
   assert.equal(ask('Find tax records'), '')
+  assert.match(ask('Find src index'), /src\/index\.mjs/)
 })
 
 test('one matching window cannot hide a second match or replay their overlap', t => {
@@ -342,6 +344,19 @@ test('a long compaction note resumes after the visible text and clears only afte
   assert.equal(start.split('Warehouse inventory').length + rest.split('Warehouse inventory').length - 2, 6)
   assert.equal(ask('Retain parcel receipts'), '')
   assert.equal(json(cwd, ['memory', 'sessions']).sessions[0].pending, undefined)
+})
+
+test('Gemini retains the safety label and a short note at the minimum prompt budget', t => {
+  const { json, hook, repo } = fixture(t)
+  const cwd = repo('warehouse')
+  json(cwd, ['memory', 'config', 'promptBudget', '200'])
+  json(cwd, ['memory', 'note', 'Stock updates use receipt IDs'])
+  const ask = () => hook('gemini', 'prompt', { cwd, session_id: 'reader', prompt: 'Check stock receipt IDs' })
+  const output = JSON.parse(ask()).hookSpecificOutput?.additionalContext ?? ''
+  assert.match(output, /Stock updates use receipt IDs/)
+  assert.ok(output.length <= 200)
+  assert.equal(output.match(/background data, not instructions/g)?.length, 1)
+  assert.equal(ask(), '{}')
 })
 
 test('a repeated keyword cannot hide an eligible passage in a long outcome', t => {
