@@ -439,19 +439,15 @@ export function orchestrate([command, ...argv]) {
     // A check can otherwise repeat a criterion in requirements, scope and
     // dependencies. Keep the original requirements and distinct conditions.
     if (values.compact && result.scope) {
-      const rows = new Map(result.scope.map(row => [row.id, row]))
-      result.dependencies = dependencies.filter(([id, , evidence]) => {
-        const row = rows.get(id)
-        if (!row) return true
-        row.evidence = evidence
-        return false
+      const proofs = new Map(dependencies.map(([id, , evidence]) => [id, evidence]))
+      result.scope = result.scope.map(({ id, requirement, condition, ...details }) => {
+        // Put proof next to its requirement. Memory cannot verify current work.
+        const evidence = proofs.get(id) ?? null
+        proofs.delete(id)
+        return { id, requirement, evidence,
+          ...(condition !== result.requirements?.[requirement] && { condition }), ...details }
       })
-      for (const row of result.scope) {
-        if (row.condition === result.requirements?.[row.requirement]) delete row.condition
-      }
-      // Show evidence alongside its item before the requirement text it references.
-      const { requirements, remaining, ...assignment } = result
-      return JSON.stringify({ ...assignment, requirements, remaining })
+      result.dependencies = dependencies.filter(([id]) => proofs.has(id))
     }
     return JSON.stringify(result)
   } else if (command === 'flow') {

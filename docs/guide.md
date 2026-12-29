@@ -674,7 +674,7 @@ Routing in a host-managed flow is advisory. The host starts sessions and selects
 
 For small changes, request the skill directly. A managed run always includes separate final checks. Use `arnstack status --compact` for a summary and `arnstack flow brief <id> --compact` for a single assignment. Reserve `status --json` and full logs for recovery or investigation.
 
-In a compact review or test brief, look for evidence on each `scope` row. If a row omits `condition`, use `requirements[row.requirement]`. Distinct conditions and prerequisites outside that scope stay explicit. For example, if R1 and its assigned task both say “Retries create one order”, the brief prints the criterion once under R1. Omit `--compact` to keep the original `dependencies` tuples and all conditions.
+In a compact review or test brief, look for evidence on each `scope` row. A `null` value means this brief supplies no proof for that item. A remembered fact cannot verify current work. If a row omits `condition`, use `requirements[row.requirement]`. Distinct conditions and prerequisites outside that scope stay explicit. For example, if R1 and its assigned task both say “Retries create one order”, the brief prints the criterion once under R1. Omit `--compact` to keep the original `dependencies` tuples and all conditions.
 
 For routine writes such as `arnstack flow reserve api`, the one-line reply already includes the attempt and request ID. Use `--compact` when a host needs structured status, including budget counters and outstanding resources.
 

@@ -109,7 +109,11 @@ test('compact check briefs keep requirements, dependencies and evidence without 
   call('flow scope', { R1: exact, R2: 'Recover from errors' })
   call('flow plan', { ...spec, items: [{ ...spec.items[0], condition: exact }, spec.items[1]] })
   const brief = id => JSON.parse(call('flow brief ' + id + ' --compact'))
-  assert.equal(brief('plan-review').scope.length, 2)
+  call('memory learn test npm-test --evidence earlier-run')
+  const plan = brief('plan-review')
+  assert.equal(plan.memory.verifiedFacts[0].evidence, 'earlier-run')
+  assert.deepEqual(plan.scope.map(row => row.evidence), [null, null])
+  assert.ok(JSON.parse(call('flow brief plan-review')).scope.every(row => !('evidence' in row)))
   const reservation = call('flow reserve plan-review')
   const { request } = JSON.parse(call('status --compact')).active[0]
   assert.ok(reservation.includes('plan-review #1 launching ' + request))
@@ -130,6 +134,7 @@ test('compact check briefs keep requirements, dependencies and evidence without 
     }
     const expanded = small.scope.map(row => [row.id, row.condition ?? small.requirements[row.requirement], row.evidence])
     assert.deepEqual(expanded, full.dependencies)
+    assert.deepEqual(Object.keys(small.scope[0]).slice(0, 3), ['id', 'requirement', 'evidence'])
     assert.equal(small.scope[1].condition, 'Retry on error')
     assert.deepEqual(small.scope[1].after, ['plan-review', 'api'])
     assert.deepEqual(small.dependencies, [])
