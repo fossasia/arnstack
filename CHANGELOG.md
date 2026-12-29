@@ -24,6 +24,11 @@
 * **memory:** retry replacing memory files on Windows instead of dropping the write ([#49](https://github.com/fossasia/arnstack/issues/49)) ([83e15c9](https://github.com/fossasia/arnstack/commit/83e15c9ebbdac261040f15b2aa439df9b61a9568))
 * **orchestrator:** continue unattended runs through verified delivery ([#29](https://github.com/fossasia/arnstack/issues/29)) ([402586b](https://github.com/fossasia/arnstack/commit/402586bde61e4dd4cd8fb034266e1cb9579578ec))
 
+
+### Performance Improvements
+
+* **context:** send less repeated memory and smaller assignment briefs ([#52](https://github.com/fossasia/arnstack/issues/52)) ([c3e6692](https://github.com/fossasia/arnstack/commit/c3e669257747e7e8b96618a4a3b7c17629fed73e))
+
 ## [1.1.0](https://github.com/fossasia/arnstack/compare/v1.0.0...v1.1.0) (2026-12-20)
 
 
