@@ -256,6 +256,94 @@ test('a session preview suppresses only the shown goal and keeps later evidence 
   assert.ok(manual.text.includes(goal) && manual.text.includes(hidden) && manual.text.includes('Shipping is complete'))
 })
 
+test('a clipped session goal can return its unseen ending without repeating the preview', t => {
+  const { hook, json, repo, store } = fixture(t)
+  const cwd = repo('freight')
+  const first = 'Review daily '.repeat(8) + 'firm '
+  const goal = first + 'tax records'
+  assert.equal(goal.length, 120)
+  hook('codex', 'prompt', { cwd, session_id: 'source', prompt: goal })
+  // Older digests can retain whitespace that the host preview collapses.
+  const id = json(cwd, ['memory', 'workspace']).projects[0].id
+  const path = join(store, 'projects', id, 'sessions.json')
+  const saved = JSON.parse(readFileSync(path))
+  saved.items[0].prompts[0].text = goal.replace('Review daily', 'Review  daily')
+  writeFileSync(path, JSON.stringify(saved))
+  const reader = { cwd, session_id: 'reader' }
+  const start = hook('plain', 'session-start', reader)
+  assert.ok(start.includes(first.trim()))
+  assert.doesNotMatch(start, /tax records/)
+  const ask = prompt => hook('plain', 'prompt', { ...reader, prompt })
+  assert.equal(ask('Review daily firm'), '')
+  const tail = ask('Find tax records')
+  assert.match(tail, /tax records/)
+  assert.doesNotMatch(tail, /Review daily/)
+  assert.equal(ask('Find tax records'), '')
+})
+
+test('one matching window cannot hide a second match or replay their overlap', t => {
+  const { hook, repo } = fixture(t)
+  const cwd = repo('shipping')
+  const outcome = 'First invoice carrier invoice carrier. ' + 'run '.repeat(36) +
+    'Shared passage. ' + 'run '.repeat(36) + 'Last invoice carrier.'
+  hook('codex', 'stop', { cwd, session_id: 'source', last_assistant_message: outcome })
+  const ask = () => hook('plain', 'prompt', { cwd, session_id: 'reader', prompt: 'Find invoice carrier' })
+  const first = ask()
+  assert.match(first, /First invoice carrier/)
+  assert.doesNotMatch(first, /Last invoice carrier/)
+  const next = ask()
+  assert.match(next, /Last invoice carrier/)
+  assert.doesNotMatch(next, /First invoice carrier|Shared passage/)
+  assert.equal(ask(), '')
+})
+
+test('startup leaves clipped facts, lesson causes and note endings searchable once', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('receipts')
+  json(cwd, ['init'])
+  const value = 'Check warehouse manifests before shipping. '.repeat(4) + 'Use carrier invoice reconciliation'
+  const cause = 'Unreliable receipt sequence numbers'
+  const rule = 'Keep settlement operations atomic'
+  const note = 'Quarterly accounts follow local reporting schedules. '.repeat(5) + 'Inspect historical remittance files'
+  json(cwd, ['memory', 'learn', 'test', value, '--evidence', 'verified'])
+  json(cwd, ['memory', 'lesson', cause, rule])
+  json(cwd, ['memory', 'note', note])
+  const reader = { cwd, session_id: 'reader' }
+  const start = hook('plain', 'session-start', reader)
+  const ask = prompt => hook('plain', 'prompt', { ...reader, prompt })
+  for (const [shown, hidden] of [
+    ['Check warehouse manifests', 'carrier invoice reconciliation'],
+    [rule, cause],
+    ['Quarterly accounts follow', 'historical remittance files'],
+  ]) {
+    assert.ok(start.includes(shown) && !start.includes(hidden))
+    assert.equal(ask(shown), '')
+    const match = ask(hidden)
+    assert.ok(match.includes(hidden) && !match.includes(shown), hidden)
+    assert.equal(ask(hidden), '')
+  }
+  const fact = json(cwd, ['recall', 'carrier invoice reconciliation']).results.find(h => h.type === 'fact')
+  assert.equal(fact.id, 'test')
+  assert.ok(fact.text.includes(value))
+})
+
+test('a long compaction note resumes after the visible text and clears only after delivery', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('invoices')
+  const session = { cwd, session_id: 'reader' }
+  const note = 'Warehouse inventory follows the signed delivery register. '.repeat(6) + 'Retain parcel receipts'
+  hook('plain', 'post-compact', { ...session, compact_summary: '## Durable memory\n- ' + note })
+  const start = hook('plain', 'session-start', { ...session, source: 'compact' })
+  assert.match(start, /Warehouse inventory/)
+  assert.doesNotMatch(start, /Retain parcel receipts/)
+  const ask = prompt => hook('plain', 'prompt', { ...session, prompt })
+  const rest = ask('continue')
+  assert.match(rest, /Retain parcel receipts/)
+  assert.equal(start.split('Warehouse inventory').length + rest.split('Warehouse inventory').length - 2, 6)
+  assert.equal(ask('Retain parcel receipts'), '')
+  assert.equal(json(cwd, ['memory', 'sessions']).sessions[0].pending, undefined)
+})
+
 test('a repeated keyword cannot hide an eligible passage in a long outcome', t => {
   const { hook, repo } = fixture(t)
   const cwd = repo('invoices')

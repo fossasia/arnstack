@@ -345,9 +345,41 @@ function contextSessions(dir, notes, activeSession) {
   })
 }
 
-// A session changes as other agents work. A preview covers only the parts
-// it actually displayed. Keep the original session ID for manual recall.
-const partId = (pool, text) => 'session:' + hash(JSON.stringify([pool, text])).slice(0, 20)
+// Startup and prompt hooks share opaque IDs. A partial display records offsets
+// into the same normalized text, never another copy of the underlying content.
+const flat = text => oneLine(text, Infinity)
+const contentKey = (id, text) => hash(JSON.stringify([id, text])).slice(0, 20)
+const partId = (pool, text) => 'session:' + contentKey(pool, flat(text))
+const lessonText = l => l.cause ? `${l.rule} (${l.cause})` : l.rule
+
+function shownId(id, text, start, end) {
+  return start === 0 && end === text.length ? id : `part:${contentKey(id, text)}:${start}-${end}`
+}
+
+function shownRanges(exclude) {
+  const ranges = new Map()
+  for (const id of exclude ?? []) {
+    const match = /^part:([0-9a-f]{20}):(\d+)-(\d+)$/.exec(id)
+    if (!match) continue
+    const [, key, start, end] = match
+    if (!ranges.has(key)) ranges.set(key, [])
+    ranges.get(key).push([Number(start), Number(end)])
+  }
+  for (const spans of ranges.values()) spans.sort((a, b) => a[0] - b[0])
+  return ranges
+}
+
+function* unseenRanges(id, text, ranges) {
+  let cursor = 0
+  if (ranges.size) {
+    for (const [start, end] of ranges.get(contentKey(id, text)) ?? []) {
+      if (end > text.length || start >= end) continue
+      if (cursor < start) yield [cursor, start]
+      cursor = Math.max(cursor, end)
+    }
+  }
+  if (cursor < text.length) yield [cursor, text.length]
+}
 
 function sessionParts(s) {
   return [...intents(s), s.outcome, s.summaryHead, ...(Array.isArray(s.files) ? s.files : [])]
@@ -356,44 +388,42 @@ function sessionParts(s) {
 
 const roundedScore = score => Math.round(score * 100) / 100
 
-// Untyped windows come from session captures. Repeating a few words in a
-// conversation can produce a high score without covering enough of the query.
-function matchesPrompt({ type = 'session', matched, coverage, score }) {
+// Repeating a few words in a conversation can produce a high score without
+// covering enough of the query.
+function matchesPrompt({ type, matched, coverage, score }) {
   if (type === 'project' || matched < 2) return false
   return coverage >= 0.4 || (type !== 'session' && type !== 'history' && roundedScore(score) >= 3)
 }
 
-// For a long capture, keep one matching passage. Overlap protects phrases
-// that straddle a cutoff, including a result at the very end of the field.
-function sessionPassage(part, query) {
-  if (part.length <= 300) return part
-  if (hasSecret(part)) return
-  const windows = []
-  for (let i = 0; i < part.length - 300; i += 200) windows.push({ text: part.slice(i, i + 300) })
-  windows.push({ text: part.slice(-300) })
-  return rank(windows, query).find(matchesPrompt)?.text
-}
-
-function collectDocuments(scope, cwd, prompt, exclude) {
-  const forPrompt = !!prompt
+function collectDocuments(scope, cwd, forPrompt, exclude) {
   const current = resolveProject(cwd)
   const workspace = readWorkspace()
   const docs = []
-  const add = doc => { if (doc.text && !hasSecret(doc.text)) docs.push(doc) }
-
   const seen = new Set(exclude)
+  const ranges = shownRanges(exclude)
+  function add(doc) {
+    if (!doc.text || hasSecret(doc.text)) return
+    if (!forPrompt) return docs.push(doc)
+    const text = flat(doc.text)
+    doc.id ??= contentKey(doc.type, text)
+    if (seen.has(doc.id)) return
+    seen.add(doc.id)
+    // Remove shown text before ranking. Overlap protects phrases across a
+    // window boundary, but never puts an already delivered passage back.
+    const window = (start, end) => {
+      docs.push({ ...doc, text: text.slice(start, end), shown: shownId(doc.id, text, start, end) })
+    }
+    for (const [from, to] of unseenRanges(doc.id, text, ranges)) {
+      for (let start = from; start < to - 300; start += 200) window(start, start + 300)
+      window(Math.max(from, to - 300), to)
+    }
+  }
+
   function addSession(s, pool, meta) {
     const doc = { type: 'session', at: s.updatedAt, agent: s.agent, ...meta }
     if (!forPrompt) return add({ ...doc, id: s.id, text: sessionText(s) })
     if (pool === (current?.id ?? 'global') && seen.has(s.id)) return // active session
-    for (const part of sessionParts(s)) {
-      const text = sessionPassage(part, prompt)
-      if (!text) continue
-      const id = partId(pool, text)
-      if (seen.has(id)) continue
-      seen.add(id)
-      add({ ...doc, id, text })
-    }
+    for (const text of sessionParts(s)) add({ ...doc, id: partId(pool, text), text })
   }
 
   const globalNotes = scope === 'project' ? [] : readNotes(globalDir())
@@ -430,7 +460,7 @@ function collectDocuments(scope, cwd, prompt, exclude) {
     for (const s of contextSessions(dir, forPrompt && [...notes, ...globalNotes]).slice(0, 30)) {
       addSession(s, id, { project: label, boost })
     }
-    for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: `${l.rule} (${l.cause})`, at: l.observedAt, boost })
+    for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: lessonText(l), at: l.observedAt, boost })
     for (const [key, f] of currentFacts(info.root, settings)) {
       add({ type: 'fact', id: forPrompt ? factId(id, key, f.value) : key, project: label, text: `${key}: ${f.value}`, at: f.observedAt, boost })
     }
@@ -451,12 +481,19 @@ function sessionText(s) {
 
 export function recall({ query, scope = 'all', cwd, limit = 8, forPrompt = false, exclude }) {
   if (!query || !String(query).trim()) throw Error('Provide something to recall.')
-  const docs = collectDocuments(scope, cwd, forPrompt && query, exclude)
+  const docs = collectDocuments(scope, cwd, forPrompt, exclude)
   for (const doc of docs) doc.boost = (doc.boost ?? 1) * (0.75 + 0.5 * Math.exp(-age(doc.at) / 60))
   const ranked = rank(docs, query)
-  const hits = forPrompt ? ranked.filter(h => !exclude?.has(h.id) && matchesPrompt(h)) : ranked
-  return hits.slice(0, limit).map(({ boost, ...doc }) => ({
-    ...doc, score: roundedScore(doc.score), text: oneLine(doc.text, 400),
+  // Keep the best qualifying window of each record, even if an earlier
+  // window matched only one term. Manual search retains the original IDs.
+  const selected = new Set()
+  const hits = forPrompt ? ranked.filter(h => {
+    if (!matchesPrompt(h) || selected.has(h.id)) return false
+    selected.add(h.id)
+    return true
+  }) : ranked
+  return hits.slice(0, limit).map(({ boost, shown, ...doc }) => ({
+    ...doc, id: shown ?? doc.id, score: roundedScore(doc.score), text: oneLine(doc.text, 400),
   }))
 }
 
@@ -497,18 +534,41 @@ const header = [
 // Everything that came from repositories, prompts, replies or summaries is neutralized before injection.
 const safe = (text, limit) => neutralize(oneLine(text, limit))
 
-function noteLine(n) {
-  const kind = n.kind === 'preference' ? 'saved preference note' : safe(n.kind, 20)
-  return `- [${kind}${n.pinned ? ', pinned' : ''}] ${safe(n.text, 240)} (${shortDate(n.updatedAt)}, id ${safe(n.id, 16)})`
+// Only the characters before the truncation mark were visible. Prefer a
+// word boundary so a query can still match the first word after the cutoff.
+function prefixEnd(text, limit) {
+  if (text.length <= limit) return text.length
+  const space = text.lastIndexOf(' ', limit - 1)
+  // Keep a useful prefix even for a single long path or identifier.
+  if (space > limit / 2) return space
+  return /[\uD800-\uDBFF]/.test(text[limit - 2]) ? limit - 2 : limit - 1
 }
 
-function sessionLine(s) {
+function preview(ids, id, value, limit, source = value) {
+  if (hasSecret(source)) return '[private]'
+  const text = flat(value)
+  const end = prefixEnd(text, limit)
+  if (id && end) ids.push(shownId(id, flat(source), 0, end))
+  return neutralize(text.slice(0, end)) + (end < text.length ? '…' : '')
+}
+
+function noteLine(n, ids) {
+  const kind = n.kind === 'preference' ? 'saved preference note' : safe(n.kind, 20)
+  return `- [${kind}${n.pinned ? ', pinned' : ''}] ${preview(ids, n.id, n.text, 240)} (${shortDate(n.updatedAt)}, id ${safe(n.id, 16)})`
+}
+
+function sessionLine(s, ids, pool) {
+  const part = (value, limit) => preview(ids, partId(pool, value), value, limit)
   const bits = [`- ${shortDate(s.updatedAt)} · ${safe(s.agent, 20)}`]
   const [goal] = intents(s)
-  if (goal) bits.push(`"${safe(goal, 110)}"`)
-  if (s.summaryHead) bits.push(`summary: ${safe(s.summaryHead, 200)}`)
-  else if (s.outcome) bits.push(`→ ${safe(s.outcome, 180)}`)
-  if (Array.isArray(s.files) && s.files.length) bits.push(`files: ${safe(s.files.slice(0, 2).join(', '), 100)}`)
+  if (goal) bits.push(`"${part(goal, 110)}"`)
+  if (s.summaryHead) bits.push(`summary: ${part(s.summaryHead, 200)}`)
+  else if (s.outcome) bits.push(`→ ${part(s.outcome, 180)}`)
+  if (Array.isArray(s.files) && s.files.length) {
+    let files = part(s.files[0], 100)
+    if (s.files[1] && files.length < 97) files += ', ' + part(s.files[1], 98 - files.length)
+    bits.push(`files: ${files}`)
+  }
   return bits.join(' · ')
 }
 
@@ -526,11 +586,16 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
   const out = new Budget(limit - close.length - trimmedLine.length - 2)
   for (const line of header) out.push(line)
   const injected = []
-  // Only records actually shown count as seen. A later prompt may need the rest.
+  // A formatted row contributes its IDs only if the whole row fits.
+  const visible = new Set(exclude)
   function show(title, entries, format, cap) {
     const rows = entries.filter(row => !exclude.has(row.id)).slice(0, cap)
-    const count = out.section(title, rows.map(format))
-    for (const row of rows.slice(0, count)) if (row.id) injected.push(row.id)
+    const ids = rows.map(() => [])
+    const count = out.section(title, rows.map((row, i) => format(row, ids[i])))
+    for (let i = 0; i < count; i++) {
+      visible.add(rows[i].id)
+      injected.push(...ids[i])
+    }
     return count
   }
   const { project, settings, disabled } = scopeFor(cwd, config)
@@ -548,38 +613,32 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
     projectNotes = readNotes(project.dir).sort((a, b) => noteScore(b) - noteScore(a))
     show('### Project notes', projectNotes, noteLine, 12)
     const learned = [
-      ...currentFacts(project.root, settings).map(([k, f]) => ({
-        id: factId(project.id, k, f.value), line: `- [fact] ${safe(k, 64)}: ${safe(f.value, 160)}`,
+      ...currentFacts(project.root, settings).map(([key, f]) => ({
+        id: factId(project.id, key, f.value), key, value: f.value,
       })),
-      ...(Array.isArray(settings?.lessons) ? settings.lessons : []).slice(-6)
-        .map(l => ({ id: l?.id, line: `- [lesson] ${safe(l?.rule, 200)}` })),
+      ...(Array.isArray(settings?.lessons) ? settings.lessons : []).filter(l => typeof l?.rule === 'string').slice(-6),
     ]
-    show('### Verified facts and lessons', learned, row => row.line, 8)
+    show('### Verified facts and lessons', learned, (row, ids) => row.key
+      ? `- [fact] ${preview(ids, row.id, row.key + ': ' + row.value, row.key.length + 2 + 160)}`
+      : `- [lesson] ${preview(ids, row.id, row.rule, 200, lessonText(row))}`, 8)
   }
 
   // Preferences and saved notes take precedence over recent activity.
   const prefRules = readJson(join(base(), 'preferences.json'), { rules: [] })?.rules
   const prefs = (Array.isArray(prefRules) ? prefRules : []).filter(r => typeof r?.rule === 'string' && !hasSecret(r.rule))
   const globalNotes = readNotes(globalDir()).sort((a, b) => noteScore(b) - noteScore(a))
-  const prefCount = show(['', '## Global (all projects)', '### Preferences'], prefs, r => {
+  const prefCount = show(['', '## Global (all projects)', '### Preferences'], prefs, (r, ids) => {
     const label = r.promotedAt ? `[promoted ${safe(r.kind || 'preference', 20)}] ` : ''
-    return `- ${label}${safe(r.rule, 240)}`
+    return `- ${label}${preview(ids, r.id, r.rule, 240)}`
   }, 10)
   show(prefCount ? '### Notes' : ['', '## Global (all projects)', '### Notes'], globalNotes, noteLine, 10)
 
   if (history && !disabled) {
-    const shown = new Set([...injected, ...exclude])
-    const visibleNotes = [...(projectNotes ?? []), ...globalNotes].filter(n => shown.has(n.id))
+    const visibleNotes = [...(projectNotes ?? []), ...globalNotes].filter(n => visible.has(n.id))
     const sessions = contextSessions(project?.dir ?? globalDir(), visibleNotes, activeSession)
       .filter(s => s.summaryHead || intents(s).length || s.outcome)
-      .filter(s => !exclude.has(s.id)).slice(0, 2)
-    const lines = sessions.map(s => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s))
-    const count = out.section(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], lines)
-    for (const [index, s] of sessions.slice(0, count).entries()) {
-      for (const part of sessionParts(s)) {
-        if (lines[index].includes(neutralize(part))) injected.push(partId(project?.id ?? 'global', part))
-      }
-    }
+    show(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], sessions,
+      (s, ids) => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s, ids, project?.id ?? 'global'), 2)
     const rollup = project && readJson(join(project.dir, 'rollup.json'), null)
     if (rollup?.sessions) {
       const files = safe(Object.keys(asMap(rollup.files)).slice(0, 6).join(', '), 200)
@@ -621,14 +680,26 @@ export function promptContext({ cwd, prompt, exclude = new Set(), pending = [], 
   if (pending.length) {
     const { project } = scopeFor(cwd, config)
     const pool = [...(project ? readNotes(project.dir) : []), ...readNotes(globalDir())]
+    const ranges = shownRanges(exclude)
+    const room = limit - used - 1
     for (const id of pending) {
       const note = pool.find(n => n.id === id)
-      if (note && !exclude.has(id)) take(id, `- [saved at the last compaction · ${safe(note.kind, 20)}] ${safe(note.text, 300)}`)
+      if (!note || exclude.has(id) || hasSecret(note.text)) continue
+      const label = `- [saved at the last compaction · ${safe(note.kind, 20)}] `
+      const size = Math.min(300, room - label.length)
+      const text = flat(note.text)
+      const [next, more] = unseenRanges(id, text, ranges)
+      if (!next || size < 2) continue
+      const [start, to] = next
+      const end = start + prefixEnd(text.slice(start, to), size)
+      // A partial ID leaves the note pending for the next prompt.
+      const mark = more || end < to ? shownId(id, text, start, end) : id
+      take(mark, label + neutralize(text.slice(start, end).trim()) + (end < to ? '…' : ''))
     }
   }
   const query = redact(prompt).replace(/\[(?:private|REDACTED[^\]]*)\]/g, ' ')
   if (tokensOf(query) >= 3 && tokens(query).length >= 2) {
-    const hits = recall({ query, cwd, limit: 4, forPrompt: true, exclude: new Set([...exclude, ...ids]) })
+    const hits = recall({ query, cwd, limit: 4, forPrompt: true, exclude: new Set([...exclude, ...pending, ...ids]) })
     for (const h of hits) {
       const where = h.project ? `project ${safe(h.project, 60)}` : 'global'
       const label = h.type === 'preference' && h.at ? `promoted ${safe(h.kind || 'preference', 20)}`
