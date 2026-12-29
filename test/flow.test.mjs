@@ -135,6 +135,7 @@ test('compact check briefs keep requirements, dependencies and evidence without 
     const expanded = small.scope.map(row => [row.id, row.condition ?? small.requirements[row.requirement], row.evidence])
     assert.deepEqual(expanded, full.dependencies)
     assert.deepEqual(Object.keys(small.scope[0]).slice(0, 3), ['id', 'requirement', 'evidence'])
+    assert.deepEqual(Object.keys(small.scope[1]).slice(0, 4), ['id', 'requirement', 'condition', 'evidence'])
     assert.equal(small.scope[1].condition, 'Retry on error')
     assert.deepEqual(small.scope[1].after, ['plan-review', 'api'])
     assert.deepEqual(small.dependencies, [])

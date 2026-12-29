@@ -444,8 +444,8 @@ export function orchestrate([command, ...argv]) {
         // Put proof next to its requirement. Memory cannot verify current work.
         const evidence = proofs.get(id) ?? null
         proofs.delete(id)
-        return { id, requirement, evidence,
-          ...(condition !== result.requirements?.[requirement] && { condition }), ...details }
+        return { id, requirement, ...(condition !== result.requirements?.[requirement] && { condition }),
+          evidence, ...details }
       })
       result.dependencies = dependencies.filter(([id]) => proofs.has(id))
     }
