@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep, parse } from 'node:path'
 import { parseArgs } from 'node:util'
 import { validateRole } from './routing.mjs'
 import { containsSecret, learnFact, managePromotion, recallContext, recordLesson } from './learning.mjs'
-import { excluded, readConfig } from './memory-store.mjs'
+import { acquireFileLock, excluded, readConfig } from './memory-store.mjs'
 
 const base = join(homedir(), '.arnstack')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -261,8 +261,14 @@ function memory(root, dir, state, args) {
     if (state.learning === 'off') throw Error('Learning is off for this project.')
     const rest = args.slice(1)
     if (action === 'learn') return learnFact(root, dir, state, rest, store)
-    if (action === 'lesson') return recordLesson(root, dir, state, rest, store)
-    return managePromotion(root, action, rest, store)
+    if (action === 'candidates') return managePromotion(root, action, rest, store)
+    // A promotion spans the shared candidate list, the target file and the undo
+    // record. Lock before reading the target so two writers cannot lose a rule.
+    const unlock = acquireFileLock(join(base, 'promotion'), 1500, 'promotion')
+    try {
+      if (action === 'lesson') return recordLesson(root, dir, state, rest, store)
+      return managePromotion(root, action, rest, store)
+    } finally { unlock() }
   }
   if (extra.length) throw Error('Unexpected memory arguments.')
   if (action === 'forget' && !option) {
