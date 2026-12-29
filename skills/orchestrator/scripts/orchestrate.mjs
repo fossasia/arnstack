@@ -449,6 +449,9 @@ export function orchestrate([command, ...argv]) {
       for (const row of result.scope) {
         if (row.condition === result.requirements?.[row.requirement]) delete row.condition
       }
+      // Show evidence alongside its item before the requirement text it references.
+      const { requirements, remaining, ...assignment } = result
+      return JSON.stringify({ ...assignment, requirements, remaining })
     }
     return JSON.stringify(result)
   } else if (command === 'flow') {

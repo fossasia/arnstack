@@ -451,7 +451,8 @@ const header = [
 const safe = (text, limit) => neutralize(oneLine(text, limit))
 
 function noteLine(n) {
-  return `- [${safe(n.kind, 20)}${n.pinned ? ', pinned' : ''}] ${safe(n.text, 240)} (${shortDate(n.updatedAt)}, id ${safe(n.id, 16)})`
+  const kind = n.kind === 'preference' ? 'saved preference note' : safe(n.kind, 20)
+  return `- [${kind}${n.pinned ? ', pinned' : ''}] ${safe(n.text, 240)} (${shortDate(n.updatedAt)}, id ${safe(n.id, 16)})`
 }
 
 function sessionLine(s) {
@@ -513,7 +514,10 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
   const prefRules = readJson(join(base(), 'preferences.json'), { rules: [] })?.rules
   const prefs = (Array.isArray(prefRules) ? prefRules : []).filter(r => typeof r?.rule === 'string' && !hasSecret(r.rule))
   const globalNotes = readNotes(globalDir()).sort((a, b) => noteScore(b) - noteScore(a))
-  const prefCount = show(['', '## Global (all projects)', '### Preferences'], prefs, r => `- ${safe(r.rule, 240)}`, 10)
+  const prefCount = show(['', '## Global (all projects)', '### Preferences'], prefs, r => {
+    const label = r.promotedAt ? `[promoted ${safe(r.kind || 'preference', 20)}] ` : ''
+    return `- ${label}${safe(r.rule, 240)}`
+  }, 10)
   show(prefCount ? '### Notes' : ['', '## Global (all projects)', '### Notes'], globalNotes, noteLine, 10)
 
   if (history && !disabled) {
@@ -578,7 +582,9 @@ export function promptContext({ cwd, prompt, exclude = new Set(), pending = [], 
       .slice(0, 4)
     for (const h of hits) {
       const where = h.project ? `project ${safe(h.project, 60)}` : 'global'
-      if (!take(h.id, `- [${where} · ${h.type}${h.kind ? ' ' + safe(h.kind, 20) : ''} · ${shortDate(h.at)}] ${safe(h.text, 300)}`)) break
+      const label = h.type === 'preference' && h.at ? `promoted ${safe(h.kind || 'preference', 20)}`
+        : h.type + (h.kind ? ' ' + safe(h.kind, 20) : '')
+      if (!take(h.id, `- [${where} · ${label} · ${shortDate(h.at)}] ${safe(h.text, 300)}`)) break
     }
   }
   if (!ids.length) return { text: '', ids }

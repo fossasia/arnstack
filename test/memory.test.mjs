@@ -151,13 +151,19 @@ test('start and prompt hooks share only what fit, reset on compaction and preser
   json(cwd, ['memory', 'lesson', 'duplicate orders', 'Preserve receipt IDs during retries'])
   const pref = json(cwd, ['memory', 'lesson', 'review', 'Prefer concise verification reports', '--scope', 'global'])
   json(cwd, ['memory', 'promote', pref.candidate.id, '--yes'])
+  json(cwd, ['memory', 'note', 'Show a change summary', '--kind', 'preference', '--global'])
   const previous = 'Validate shipment labels before shipping'
   hook('codex', 'prompt', { cwd, session_id: 'previous', prompt: previous })
   const session = { cwd, session_id: 'new' }
   const start = context(hook('claude', 'session-start', session))
   for (const text of ['warehouse snapshots', 'receipt IDs', 'concise verification', previous]) assert.ok(start.includes(text), text)
+  assert.match(start, /\[promoted preference\] Prefer concise verification reports/)
+  assert.match(start, /\[saved preference note\] Show a change summary/)
   const query = 'Run warehouse snapshots locally, preserve receipt IDs during retries, prefer concise verification reports. ' + previous
   assert.equal(hook('claude', 'prompt', { ...session, prompt: query }), '')
+  // A host can send a prompt before the first session-start event.
+  const fresh = hook('plain', 'prompt', { cwd, session_id: 'prompt-first', prompt: 'Prefer concise verification reports' })
+  assert.match(fresh, /global · promoted preference · .*Prefer concise verification reports/)
   const cross = context(hook('claude', 'prompt', { ...session, prompt: 'Run carrier manifest checks' }))
   assert.match(cross, /carrier manifest checks/)
   assert.equal(hook('claude', 'prompt', { ...session, prompt: 'Run carrier manifest checks' }), '')
