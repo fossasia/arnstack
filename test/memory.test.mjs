@@ -196,6 +196,28 @@ test('switching agents keeps one copy of an echoed goal without losing session e
   assert.match(hook('plain', 'session-start', { cwd, session_id: 'after' }), /Verified no duplicate stock changes/)
 })
 
+test('only visible notes and eligible sessions suppress repeated goals at startup', t => {
+  const { hook, json, repo } = fixture(t)
+  const cwd = repo('invoices')
+  const goal = 'Verify invoice totals match receipts'
+  const global = 'Prefer checked examples in replies'
+  const active = 'Migrate billing records safely'
+  for (const topic of ['returns', 'churn', 'policies', 'rates', 'payment', 'refunds',
+    'currency', 'support', 'taxonomy', 'design', 'testing', 'privacy']) {
+    json(cwd, ['memory', 'note', topic + ' module conventions', '--pin'])
+  }
+  json(cwd, ['memory', 'note', goal])
+  json(cwd, ['memory', 'note', global, '--global'])
+  for (const [session_id, prompt] of [['hidden', goal], ['other', active], ['shared', global], ['current', active]]) {
+    hook('plain', 'prompt', { cwd, session_id, prompt })
+  }
+  const text = hook('plain', 'session-start', { cwd, session_id: 'current', source: 'compact' })
+  assert.ok(text.includes('"' + goal + '"'), text)
+  assert.ok(text.includes('"' + active + '"'), text)
+  assert.equal(text.split(global).length, 2)
+  assert.equal(hook('plain', 'prompt', { cwd, session_id: 'current', prompt: global }), '')
+})
+
 test('agent completion events do not trigger recall or replace the last human prompt', t => {
   const { hook, json, repo } = fixture(t)
   const cwd = repo('delivery')

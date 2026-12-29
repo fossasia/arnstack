@@ -330,11 +330,12 @@ const factId = (projectId, key, value) => 'fact:' + hash(JSON.stringify([project
 
 // Switching agents can leave several copies of a prompt and a matching
 // saved note. Keep evidence and follow-ups, and all records in manual recall.
-function contextSessions(dir, notes) {
+function contextSessions(dir, notes, activeSession) {
   const sessions = readSessions(dir)
   if (!notes) return sessions
   const seen = new Set(notes.map(n => n.text))
   return sessions.filter(s => {
+    if (s.id === activeSession && !s.summaryHead) return false
     if (s.summaryHead || s.outcome || s.files?.length) return true
     const [goal, more] = intents(s)
     if (more) return true
@@ -350,14 +351,14 @@ function collectDocuments(scope, cwd, forPrompt) {
   const docs = []
   const add = doc => { if (doc.text && !hasSecret(doc.text)) docs.push(doc) }
 
+  const globalNotes = scope === 'project' ? [] : readNotes(globalDir())
   if (scope !== 'project') {
-    const notes = readNotes(globalDir())
-    for (const n of notes) {
+    for (const n of globalNotes) {
       add({ type: 'note', id: n.id, scope: 'global', kind: n.kind, text: n.text, at: n.updatedAt, boost: n.pinned ? 1.3 : 1 })
     }
     const prefs = readJson(join(base(), 'preferences.json'), { rules: [] })
     for (const r of Array.isArray(prefs?.rules) ? prefs.rules : []) add({ type: 'preference', id: r.id, scope: 'global', kind: r.kind, text: r.rule, at: r.promotedAt, boost: 1.2 })
-    for (const s of contextSessions(globalDir(), forPrompt && notes).slice(0, 20)) {
+    for (const s of contextSessions(globalDir(), forPrompt && globalNotes).slice(0, 20)) {
       add({ type: 'session', id: s.id, scope: 'global', text: sessionText(s), at: s.updatedAt, agent: s.agent, cwd: s.cwd })
     }
   }
@@ -381,7 +382,7 @@ function collectDocuments(scope, cwd, forPrompt) {
     for (const n of notes) {
       add({ type: 'note', id: n.id, scope: 'project', project: label, kind: n.kind, text: n.text, at: n.updatedAt, boost: boost * (n.pinned ? 1.3 : 1) })
     }
-    for (const s of contextSessions(dir, forPrompt && notes).slice(0, 30)) {
+    for (const s of contextSessions(dir, forPrompt && [...notes, ...globalNotes]).slice(0, 30)) {
       add({ type: 'session', id: s.id, project: label, text: sessionText(s), at: s.updatedAt, agent: s.agent, boost })
     }
     for (const l of Array.isArray(settings?.lessons) ? settings.lessons : []) add({ type: 'lesson', id: l.id, project: label, text: `${l.rule} (${l.cause})`, at: l.observedAt, boost })
@@ -516,8 +517,10 @@ export function buildContext({ cwd, budget, agent, exclude = new Set(), activeSe
   show(prefCount ? '### Notes' : ['', '## Global (all projects)', '### Notes'], globalNotes, noteLine, 10)
 
   if (history && !disabled) {
-    const sessions = contextSessions(project?.dir ?? globalDir(), projectNotes ?? globalNotes)
-      .filter(s => s.summaryHead || (s.id !== activeSession && (intents(s).length || s.outcome)))
+    const shown = new Set([...injected, ...exclude])
+    const visibleNotes = [...(projectNotes ?? []), ...globalNotes].filter(n => shown.has(n.id))
+    const sessions = contextSessions(project?.dir ?? globalDir(), visibleNotes, activeSession)
+      .filter(s => s.summaryHead || intents(s).length || s.outcome)
     show(['', project ? '## Recent project sessions' : '## Recent sessions outside projects'], sessions,
       s => sessionLine(s.id === activeSession ? { ...s, prompts: [] } : s), 2)
     const rollup = project && readJson(join(project.dir, 'rollup.json'), null)
