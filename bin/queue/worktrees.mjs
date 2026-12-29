@@ -127,12 +127,17 @@ export function prepare(dir, id, attempt, base, deps, maxWorktreeBytes = default
   const path = safeRepo(dir)
   if (stat(cwd)) throw Error('Queue worktree already exists.')
   let tip = oid(base)
+  let composedTree
   const parents = new Set(deps.length ? git(path, ['rev-list', '--no-walk', '--parents',
     ...deps.map(dep => oid(dep.commit)), '--']).split('\n') : [])
   for (const dep of deps) {
     if (!parents.has(dep.commit + ' ' + oid(dep.start))) throw Error('Invalid dependency commit.')
-    if (tip === dep.start) tip = dep.commit
-    else {
+    // Rebuilding a join can change the synthetic commit's timestamp. If the
+    // entire tree still matches, reuse the verified child and its ancestry.
+    if (tip === dep.start || (composedTree && composedTree === git(path, ['rev-parse', dep.start + '^{tree}']))) {
+      tip = dep.commit
+      composedTree = undefined
+    } else {
       const tree = temporaryIndex(dir, index => {
         git(path, ['read-tree', '-i', '--reset', tip], index)
         try {
@@ -143,6 +148,7 @@ export function prepare(dir, id, attempt, base, deps, maxWorktreeBytes = default
         }
       })
       tip = commitTree(path, tree, tip, dep.id)
+      composedTree = tree
     }
   }
   const bytes = inspectTree(path, tip, maxWorktreeBytes)
@@ -209,7 +215,10 @@ export function capture(dir, id, attempt, start, maxWorktreeBytes = defaultWorkt
     '--full-index', '--binary', start, tree, '--'], undefined, 256 * 1024)
   if (!diff) throw Error('Agent produced no changes.')
   if (/^GIT binary patch$/m.test(diff) || diff.includes('\0')) throw Error('Queue requires a complete text diff.')
-  if (diff.split('\n').some(containsSecret)) throw Error('Queue refused possible credentials in the review diff.')
+  const providerKeys = [process.env.CODEX_API_KEY, process.env.ANTHROPIC_API_KEY]
+  if (providerKeys.some(key => key && diff.includes(key)) || /github_pat_\w+/i.test(diff) || diff.split('\n').some(containsSecret)) {
+    throw Error('Queue refused possible credentials in the review diff.')
+  }
   const commit = commitTree(cwd, tree, start, id)
   const { branch } = worktree(dir, id, attempt)
   git(cwd, ['update-ref', '--no-deref', 'refs/heads/' + branch, commit, start])

@@ -96,6 +96,12 @@ test('linear inheritance and independent deltas compose once, conflicting siblin
   assert.equal(git(combined.cwd, 'rev-list', '--count', 'HEAD'), '4')
   assert.equal(git(combined.cwd, 'show', 'HEAD:code'), 'left')
   assert.equal(git(combined.cwd, 'show', 'HEAD:right'), 'yes')
+  // Rebuilding a join later may give the same tree a different commit date and ID.
+  const prior = git(combined.cwd, 'commit-tree', 'HEAD^{tree}', '-p', b.commit, '-m', 'Prior join')
+  git(combined.cwd, 'update-ref', 'HEAD', prior)
+  combined.write('joined', 'done')
+  const joined = { id: 'both', start: prior, ...capture(dir, 'both', 1, prior) }
+  assert.equal(launch('next', [a, b, c, joined]).start, joined.commit)
   const other = launch('other', [a])
   other.write('code', 'right\n')
   const d = other.finish()
@@ -197,12 +203,20 @@ test('an injected common Git directory cannot redirect future branch creation', 
 
 test('capture refuses incomplete or sensitive review evidence and no-op work', posix, t => {
   const { launch } = fixture(t)
+  const original = process.env.CODEX_API_KEY
+  process.env.CODEX_API_KEY = 'fixture-provider-value'
+  t.after(() => {
+    if (original === undefined) delete process.env.CODEX_API_KEY
+    else process.env.CODEX_API_KEY = original
+  })
   const cases = [
     [null, /no changes/],
     [Buffer.from([0, 2, 1]), /text diff/],
     [Buffer.from([0xff, 0xfe]), /UTF-8/],
     ['x'.repeat(256 * 1024), /size limit/],
     ['secret=a-test-value-without-markers', /credentials/],
+    ['echo fixture-provider-value', /credentials/],
+    ['echo github_pat_' + 'X'.repeat(60), /credentials/],
   ]
   for (const [i, [bytes, pattern]] of cases.entries()) {
     const a = launch('unsafe', [], i + 1)
