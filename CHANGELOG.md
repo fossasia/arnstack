@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/fossasia/arnstack/compare/v1.2.0...v1.2.1) (2026-12-29)
+
+
+### Performance Improvements
+
+* **flow:** share repeated context across ready assignments ([#53](https://github.com/fossasia/arnstack/issues/53)) ([0fcab06](https://github.com/fossasia/arnstack/commit/0fcab0615b1e3542460d293f01e7eb3fb8c7480a))
+
 ## [1.2.0](https://github.com/fossasia/arnstack/compare/v1.1.0...v1.2.0) (2026-12-29)
 
 
