@@ -676,13 +676,14 @@ For small changes, request the skill directly. A managed run always includes sep
 
 When several independent items are ready together, read them once. For example, `arnstack flow brief review test --compact` returns `shared` and an ordered `assignments` list. Combine `shared` with the entry whose `item.id` matches the worker to recover its individual compact brief. Only identical fields move into `shared`. Reading briefs does not take a slot or authorize a launch.
 
-Select each worker’s fields in code when possible. Every gate, including plan review, needs its own design, original source, requirements, scope and any phases. The following example handles either compact response format. It excludes memory, routing and other assignments.
+Select each worker’s fields in code when possible. Every gate, including plan review, needs its own design, original source, requirements, scope and any phases. The following example handles either compact response format. It keeps memory, routing, previous request IDs, session handles and other assignments with the coordinator.
 
 ```js
 function workerFields(reply, id) {
   const row = reply.assignments ? reply.assignments.find(entry => entry.item.id === id) : reply
   if (row?.item?.id !== id) throw new Error('Missing assignment')
-  const brief = { ...reply.shared, ...row }
+  const { tierPlacement, reasoningPlacement, request, handle, ...item } = row.item
+  const brief = { ...reply.shared, ...row, item }
   const keys = ['design', 'item', 'dependencies', 'remaining', 'projectRules', 'projectSkills',
     'source', 'requirements', 'scope', 'phases']
   return Object.fromEntries(keys.filter(key => Object.hasOwn(brief, key)).map(key => [key, brief[key]]))

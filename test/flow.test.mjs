@@ -150,6 +150,30 @@ test('compact check briefs keep requirements, dependencies and evidence without 
   }
 })
 
+test('the guide gives a retried checker its criteria without the previous launch', async t => {
+  const { call } = fixture(t)
+  call('run brief.md')
+  call('flow plan', spec)
+  call('flow reserve plan-review --tier strongest --reasoning high')
+  call('flow attach plan-review 1 old-reviewer')
+  call('flow failed plan-review 1 exited')
+  call('flow retry plan-review 1 restored')
+  const single = JSON.parse(call('flow brief plan-review --compact'))
+  const group = JSON.parse(call('flow brief api plan-review --compact'))
+  const { routing, memory, item, ...criteria } = single
+  const { tierPlacement, reasoningPlacement, request, handle, ...task } = item
+  assert.deepEqual([tierPlacement, reasoningPlacement, handle], ['strongest', 'high', 'old-reviewer'])
+  assert.ok(request)
+  const guide = readFileSync('docs/guide.md', 'utf8')
+  const example = guide.match(/```js\n(function workerFields\([\s\S]*?)\n```/)[1]
+  const { workerFields } = await import('data:text/javascript,' + encodeURIComponent('export ' + example))
+  for (const reply of [single, group]) {
+    const original = structuredClone(reply)
+    assert.deepEqual(workerFields(reply, 'plan-review'), { ...criteria, item: task })
+    assert.deepEqual(reply, original)
+  }
+})
+
 test('compact briefs keep different prerequisites separate and reject ambiguous groups', t => {
   const { call, pass } = fixture(t)
   call('run brief.md')
