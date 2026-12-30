@@ -1,7 +1,7 @@
 // End-to-end regressions for runs that used to stop midway.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -158,6 +158,110 @@ test('line ending changes invalidate checks even when Git normalizes the file', 
   assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [])
   write('run.sh', 'echo hi\n')
   assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+})
+
+test('checks stay valid when Git writes a committed file back with CRLF on checkout', t => {
+  const { cwd, git, write } = repo(t)
+  // Same effect as core.autocrlf=true, the Git for Windows default, but independent of the machine's config.
+  write('.gitattributes', '*.sh text eol=crlf\n')
+  git('add', '-A')
+  git('commit', '-qm', 'attributes')
+  write('run.sh', 'echo hi\n')
+  const before = snapshot(cwd)
+  git('checkout', '-qb', 'feature')
+  git('add', '-A')
+  git('commit', '-qm', 'script')
+  git('checkout', '-q', '-')
+  git('merge', '-q', 'feature')
+  assert.equal(readFileSync(join(cwd, 'run.sh'), 'utf8'), 'echo hi\r\n')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [])
+  write('run.sh', 'echo bye\r\n')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+})
+
+test('a hand edit to the bytes Git would write on checkout still invalidates checks', t => {
+  const { cwd, git, write } = repo(t)
+  write('.gitattributes', '*.sh text eol=crlf\n')
+  git('add', '-A')
+  git('commit', '-qm', 'attributes')
+  write('run.sh', 'echo hi\n')
+  const before = snapshot(cwd)
+  git('add', '-A')
+  git('commit', '-qm', 'script')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), [])
+  write('run.sh', 'echo hi\r\n')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+})
+
+test('files Git writes through a filter driver still invalidate checks', t => {
+  const { cwd, git, write } = repo(t)
+  git('config', 'filter.loud.clean', 'sed s/HI/hi/')
+  git('config', 'filter.loud.smudge', 'sed s/hi/HI/')
+  write('.gitattributes', '*.sh filter=loud\n')
+  git('add', '-A')
+  git('commit', '-qm', 'attributes')
+  write('run.sh', 'echo hi\n')
+  const before = snapshot(cwd)
+  git('checkout', '-qb', 'feature')
+  git('add', '-A')
+  git('commit', '-qm', 'script')
+  git('checkout', '-q', '-')
+  git('merge', '-q', 'feature')
+  assert.equal(readFileSync(join(cwd, 'run.sh'), 'utf8'), 'echo HI\n')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+})
+
+for (const name of ['unset', 'unspecified']) {
+  test(`a filter driver named ${name} is still a filter driver`, t => {
+    const { cwd, git, write } = repo(t)
+    git('config', `filter.${name}.clean`, 'sed s/HI/hi/')
+    git('config', `filter.${name}.smudge`, 'sed s/hi/HI/')
+    write('.gitattributes', `*.sh filter=${name}\n`)
+    git('add', '-A')
+    git('commit', '-qm', 'attributes')
+    write('run.sh', 'echo hi\n')
+    const before = snapshot(cwd)
+    git('checkout', '-qb', 'feature')
+    git('add', '-A')
+    git('commit', '-qm', 'script')
+    git('checkout', '-q', '-')
+    git('merge', '-q', 'feature')
+    assert.equal(readFileSync(join(cwd, 'run.sh'), 'utf8'), 'echo HI\n')
+    assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+  })
+}
+
+test('edits to files Git is told not to check still invalidate checks', t => {
+  const { cwd, git, write } = repo(t)
+  write('run.sh', 'echo hi\n')
+  const before = snapshot(cwd)
+  git('add', '-A')
+  git('commit', '-qm', 'script')
+  git('update-index', '--assume-unchanged', 'run.sh')
+  write('run.sh', 'echo bye\n')
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+  git('update-index', '--no-assume-unchanged', 'run.sh')
+  git('update-index', '--skip-worktree', 'run.sh')
+  assert.match(git('ls-files', '-v', 'run.sh'), /^S /)
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['run.sh'])
+})
+
+test('an empty filter attribute on one file does not hide the files listed after it', t => {
+  const { cwd, git, write } = repo(t)
+  write('.gitattributes', '*.txt text eol=crlf\na.txt filter=\n')
+  git('add', '-A')
+  git('commit', '-qm', 'attributes')
+  write('a.txt', 'one\n')
+  write('b.txt', 'two\n')
+  const before = snapshot(cwd)
+  git('checkout', '-qb', 'feature')
+  git('add', '-A')
+  git('commit', '-qm', 'files')
+  git('checkout', '-q', '-')
+  git('merge', '-q', 'feature')
+  assert.equal(readFileSync(join(cwd, 'b.txt'), 'utf8'), 'two\r\n')
+  // a.txt has a filter value, even if empty, so its bytes are still compared; b.txt has none.
+  assert.deepEqual(changedPaths(cwd, before, snapshot(cwd)), ['a.txt'])
 })
 
 test('uncommitted submodule edits invalidate checks even at the same revision', t => {

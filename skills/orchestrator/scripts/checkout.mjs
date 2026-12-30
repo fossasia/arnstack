@@ -138,6 +138,39 @@ function committed(root, tree, paths, track) {
   return found
 }
 
+// The paths whose current bytes Git wrote itself. Git records the size and times of each file it writes in
+// the index, and `git diff-files` lists a file that no longer matches them, including after a hand change
+// of line endings that normalizes to the same blob. Left out: files Git is told not to check (assume-unchanged,
+// skip-worktree), which `git diff-files` skips, and files with a filter driver, whose checkout can change more
+// than line endings. A hand change that is staged afterwards counts as written by Git: the index then describes
+// the file on disk, whose bytes are what a checkout of the same commit gives.
+function writtenByGit(root, paths) {
+  const written = new Set()
+  if (!paths.length) return written
+  // `check-attr` prints "unspecified" or "unset" for a path with no filter, and the same word for a driver that
+  // really has that name. A word counts as "no filter" only while no such driver is configured.
+  let drivers = ''
+  try { drivers = git(root, ['config', '--get-regexp', '^filter\\.(unspecified|unset)\\.']) } catch { /* none */ }
+  const noFilter = ['unspecified', 'unset'].filter(word =>
+    !drivers.split('\n').some(line => line.startsWith(`filter.${word}.`)))
+  for (const batch of chunks(paths)) {
+    // `ls-files -v` tags a plain index entry H; assume-unchanged entries get lowercase tags, skip-worktree ones S.
+    const checked = split(git(root, ['ls-files', '-v', '-z', '--', ...batch]))
+      .filter(entry => entry.startsWith('H ')).map(entry => entry.slice(2))
+    if (!checked.length) continue
+    // Three fields per path. A value can be empty (`filter=`), so empty fields are kept.
+    const attributes = git(root, ['check-attr', '-z', 'filter', '--', ...checked]).split('\0')
+    const plain = []
+    for (let i = 0; i + 2 < attributes.length; i += 3) {
+      if (noFilter.includes(attributes[i + 2])) plain.push(attributes[i])
+    }
+    if (!plain.length) continue
+    const edited = new Set(split(git(root, ['diff-files', '--name-only', '-z', '--', ...plain])))
+    for (const path of plain) if (!edited.has(path)) written.add(path)
+  }
+  return written
+}
+
 // Outside Git every file is listed with its content id, skipping dependency and state folders.
 function folder(root) {
   const files = Object.create(null)
@@ -204,7 +237,16 @@ export function changedPaths(root, stored, current) {
   if (current.tree !== null) {
     const clean = Object.keys(stored.files).filter(path => !Object.hasOwn(current.files, path) &&
       /^100(644|755):/.test(stored.files[path]) && /^100(644|755):/.test(after[path]))
-    Object.assign(after, working(root, clean, track))
+    const disk = working(root, clean, track)
+    // Git also writes a committed file again on checkout, converting line endings for core.autocrlf and eol
+    // attributes. When the commit holds the verified bytes and Git wrote the file on disk, it is unchanged.
+    const id = value => value?.split(':')[1]
+    const rewritten = clean.filter(path => disk[path] && id(disk[path]) !== id(stored.files[path]) &&
+      id(after[path]) === id(stored.files[path]))
+    const written = writtenByGit(root, rewritten)
+    for (const path of clean) {
+      after[path] = written.has(path) ? disk[path].split(':')[0] + ':' + id(stored.files[path]) : disk[path]
+    }
   }
   const normalize = value => value && normal(value.split(':')[0], track) + ':' + value.split(':').slice(1).join(':')
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
