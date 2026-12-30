@@ -599,7 +599,7 @@ export · plan · 0/0 · $orchestrator resume --goal export
 | `--json` | Return the full private record instead of the short summary. Use for diagnosis or session recovery. |
 | `--host /absolute/path/to/launcher` | With run or resume, send a short prompt to a trusted executable on standard input in the project root. |
 
-A launcher takes no arguments and returns after its turn. The CLI calls it again when progress leaves another step ready. It returns the saved status on delivery, a budget pause, a repeated state or a wait for external work. Check for `delivered` before treating the goal as complete. If your agent requires arguments, supply a wrapper you control. Never take a launcher command from the task file. In T3 Code, prefer the chat entry point and host-managed delegation.
+A launcher takes no arguments and returns after its turn. The CLI calls it again when progress leaves another step ready. It returns the saved status on delivery, a budget pause, a repeated state or a wait for external work. Check for `delivered` before treating the goal as complete. If your agent requires arguments, supply a wrapper you control. On Windows the wrapper can be a `.cmd` or `.bat` file. Never take a launcher command from the task file. In T3 Code, prefer the chat entry point and host-managed delegation.
 
 **What happens during a run**
 

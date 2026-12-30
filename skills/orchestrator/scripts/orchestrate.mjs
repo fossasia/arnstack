@@ -5,7 +5,7 @@ import { existsSync, writeFileSync, lstatSync, readFileSync, realpathSync } from
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
-import { context, precheck, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
+import { context, launch, precheck, projectCommand, projectGuidance, read, recall, revision, update } from './project.mjs'
 import { active, begin, compact, decision, integer, line, observe, pending, record, recover, resources } from './dispatch.mjs'
 import { recommend } from './routing.mjs'
 import { changedPaths, snapshot } from './checkout.mjs'
@@ -510,7 +510,7 @@ export function orchestrate([command, ...argv]) {
         ])])).digest('hex')
       if (seen.has(milestone)) break
       seen.add(milestone)
-      const result = spawnSync(host, [], { cwd: root, input: prompt + '\n', stdio: ['pipe', 'inherit', 'inherit'] })
+      const result = launch(host, { cwd: root, input: prompt + '\n', stdio: ['pipe', 'inherit', 'inherit'] })
       if (result.error && result.error.code !== 'EPIPE') throw result.error
       if (result.status !== 0 || result.error) fail('Host stopped. The goal is saved. Use resume.')
       run = read(join(dir, file))

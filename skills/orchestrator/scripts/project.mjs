@@ -45,9 +45,24 @@ export function projectRoot(start = process.cwd()) {
   }
 }
 
+// Starts an explicitly named program with no arguments and no shell expansion. Windows runs batch files only
+// through cmd.exe, and Node refuses to spawn them directly (EINVAL), so there the quoted path is the whole
+// command line, with AutoRun and delayed expansion off. A path cmd.exe would rewrite is refused.
+export function launch(program, options) {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(program)) return spawnSync(program, [], options)
+  if (/[%"]/.test(program)) throw Error('A batch file path with % or " cannot be started safely. Rename it.')
+  // cmd.exe cannot use a network folder as its current directory and would run the file in the Windows folder.
+  if (/^[\\/]{2}/.test(resolve(String(options?.cwd ?? '.')))) {
+    throw Error('A batch file cannot run with a network path (\\\\server\\share) as the project folder. Map it to a drive letter.')
+  }
+  // The system interpreter by its full path, so neither ComSpec nor the search path chooses what runs.
+  const shell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  return spawnSync(shell, ['/d', '/v:off', '/s', '/c', `""${program}""`], { ...options, windowsVerbatimArguments: true })
+}
+
 // Only an explicit CLI path can select a program. Keep its output out of goal state and JSON responses.
 export function precheck(program) {
-  const result = spawnSync(resolve(program), [], {
+  const result = launch(resolve(program), {
     cwd: projectRoot() ?? process.cwd(), stdio: ['ignore', 2, 2], timeout: 60000, killSignal: 'SIGKILL',
   })
   if (result.status !== 0 || result.error) {

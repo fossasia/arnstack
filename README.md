@@ -165,7 +165,7 @@ arnstack run BRD.md --precheck "./scripts/check environment"
 arnstack flow plan --file "plans/order flow.json"
 ```
 
-Arnstack resolves the executable path from your current directory and runs it at the project root without shell expansion or arguments. Output goes to stderr. A nonzero exit, launch failure or 60-second timeout skips the run before Arnstack initializes the project or saves a brief. The executable itself runs with your permissions.
+Arnstack resolves the executable path from your current directory and runs it at the project root without shell expansion or arguments. Output goes to stderr. A nonzero exit, launch failure or 60-second timeout skips the run before Arnstack initializes the project or saves a brief. The executable itself runs with your permissions. On Windows it can be an `.exe`, or a `.cmd` or `.bat` file, which Arnstack starts through `cmd.exe` with nothing else on the command line.
 
 `flow plan`, `revise`, `scope` and `audit` accept a regular JSON file up to 4 MiB with `--file`. Omit the flag to pipe the same JSON on stdin. Plans retain their 64,000-character limit.
 

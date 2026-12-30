@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import test from 'node:test'
 
 const cli = resolve('bin/arnstack.mjs')
@@ -10,6 +10,12 @@ const spec = { design: 'Keep order IDs stable', items: [
   { id: 'api', requirement: 'R1', condition: 'One order per key' },
   { id: 'ui', mode: 'design', requirement: 'R2', condition: 'Retry on error', after: ['api'] },
 ] }
+// A script with a shebang is its own launcher on POSIX. On Windows a batch file starts it with Node.
+function launcher(script) {
+  if (process.platform !== 'win32') return script
+  writeFileSync(script + '.cmd', `@"${process.execPath}" "%~dp0${basename(script)}"\r\n`)
+  return script + '.cmd'
+}
 function fixture(t, brief = '# Order form\nR1 one order. R2 retry. Confidential fixture.') {
   const temp = mkdtempSync(join(tmpdir(), 'arn-flow-'))
   t.after(() => rmSync(temp, { recursive: true, force: true }))
@@ -239,7 +245,7 @@ test('budget, retry limit, dependency validation and stale attempts', t => {
   assert.equal(state().reportedTokens, 100)
 })
 
-test('host bridge passes a short instruction and keeps the goal after failure', t => {
+test('host bridge passes a short instruction and keeps the goal after failure', { skip: process.platform === 'win32' }, t => {
   const { call, temp, state } = fixture(t)
   const host = join(temp, 'host')
   writeFileSync(host, '#!/bin/sh\ncat\n', { mode: 0o700 })
@@ -248,6 +254,19 @@ test('host bridge passes a short instruction and keeps the goal after failure', 
   assert.equal(prompt.match(/Work unattended/g)?.length, 1)
   assert.ok(!prompt.includes('Confidential'))
   call('resume --host /usr/bin/false', null, /Host stopped/)
+  assert.equal(state().phase, 'plan')
+})
+
+test('on Windows a batch file can be the host', { skip: process.platform !== 'win32' }, t => {
+  const { call, temp, state } = fixture(t)
+  const host = join(temp, 'host.cmd')
+  writeFileSync(host, '@findstr "^"\r\n')
+  const prompt = call('run brief.md --host ' + host)
+  assert.match(prompt, /\$orchestrator/)
+  assert.equal(prompt.match(/Work unattended/g)?.length, 1)
+  const stop = join(temp, 'stop.cmd')
+  writeFileSync(stop, '@exit /b 1\r\n')
+  call('resume --host ' + stop, null, /Host stopped/)
   assert.equal(state().phase, 'plan')
 })
 
@@ -447,9 +466,9 @@ const original = current.active[0]
 if (original.id !== 'api' || !original.request || original.status !== 'launching') process.exit(2)
 run('flow', 'attach', 'api', String(original.attempt), 'recovered')
 `, { mode: 0o700 })
-  call('resume --host ' + host, null, /Host stopped/)
+  call('resume --host ' + launcher(host), null, /Host stopped/)
   const request = state().active[0].request
-  const resumed = JSON.parse(call('resume --host ' + host + ' --compact'))
+  const resumed = JSON.parse(call('resume --host ' + launcher(host) + ' --compact'))
   assert.equal(resumed.active[0].request, request)
   assert.equal(resumed.active[0].attempt, 1)
   assert.equal(resumed.active[0].handle, 'recovered')
@@ -765,11 +784,11 @@ if (status.phase === 'plan') {
   flow('flow report ' + id + ' ' + attempt + ' observed --tokens 1')
 }
 `, { mode: 0o700 })
-  const result = JSON.parse(call('run brief.md --budget 10 --host ' + host + ' --compact'))
+  const result = JSON.parse(call('run brief.md --budget 10 --host ' + launcher(host) + ' --compact'))
   assert.equal(result.phase, 'delivered')
   assert.equal(result.accepted, 4)
   assert.equal(result.reportedTokens, 7)
   call('resume --host /usr/bin/false')
-  const paused = JSON.parse(call('run brief.md --goal limited --budget 1 --host ' + host + ' --compact'))
+  const paused = JSON.parse(call('run brief.md --goal limited --budget 1 --host ' + launcher(host) + ' --compact'))
   assert.equal(paused.paused, true)
 })
