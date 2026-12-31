@@ -18,7 +18,7 @@ function repo(t) {
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const cwd = join(temp, 'shop')
   mkdirSync(cwd)
-  const env = { PATH: process.env.PATH, HOME: temp, CI: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.org',
+  const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp, CI: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.org',
     GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.org' }
   const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' })
   const write = (file, text) => writeFileSync(join(cwd, file), text)

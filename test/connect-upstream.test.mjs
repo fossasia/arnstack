@@ -28,7 +28,8 @@ function repo(root, name) {
     fs.mkdirSync(dirname(join(path, file)), { recursive: true })
     fs.writeFileSync(join(path, file), content)
   }
-  const edit = (file, from, to) => write(file, fs.readFileSync(join(path, file), 'utf8').replace(from, to))
+  // Git may have written the file with CRLF (core.autocrlf), so match against LF text.
+  const edit = (file, from, to) => write(file, fs.readFileSync(join(path, file), 'utf8').replace(/\r\n/g, '\n').replace(from, to))
   const commit = (message, changes = {}) => {
     for (const [file, content] of Object.entries(changes)) write(file, content)
     git('add', '-A')

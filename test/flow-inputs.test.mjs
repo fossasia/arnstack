@@ -17,7 +17,7 @@ function fixture(t) {
   write('BRD.md', 'Create an order')
   const call = (args, { script = runner, input = '', error } = {}) => {
     const result = spawnSync(process.execPath, [script, ...args], {
-      env: { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1' },
+      env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1' },
       cwd, encoding: 'utf8', input, timeout: 10000,
     })
     assert.equal(result.status, error ? 1 : 0, args.join(' ') + result.stderr)

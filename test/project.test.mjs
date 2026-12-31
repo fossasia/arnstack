@@ -14,7 +14,7 @@ function fixture(t) {
   const run = (cwd, command, input, expected = 0) => {
     const result = spawnSync(process.execPath, [cli, ...command.split(' ')], {
       cwd, encoding: 'utf8', input: input && JSON.stringify(input),
-      env: { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' },
+      env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' },
     })
     assert.equal(result.status, expected, result.stderr + result.stdout)
     return expected || command.startsWith('install') ? result : JSON.parse(result.stdout)
@@ -139,7 +139,7 @@ test('learned facts, lessons and approved promotions reach briefs and can be und
   const call = (args, input, expected = 0) => {
     const r = spawnSync(process.execPath, [cli, ...args], {
       cwd: app, encoding: 'utf8', input,
-      env: { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' },
+      env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' },
     })
     assert.equal(r.status, expected, args.join(' ') + r.stderr + r.stdout)
     return expected ? r.stderr : (r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : r.stdout)
@@ -160,7 +160,7 @@ test('learned facts, lessons and approved promotions reach briefs and can be und
   call(['run', 'BRD.md'])
   call(['flow', 'plan'], JSON.stringify({ design: 'd', items: [{ id: 'a', requirement: 'R1', condition: 'c' }] }))
   const brief = JSON.parse(spawnSync(process.execPath, [cli, 'flow', 'brief', 'a'], {
-    cwd: app, encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH, CI: '1' },
+    cwd: app, encoding: 'utf8', env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, CI: '1' },
   }).stdout)
   assert.deepEqual(brief.memory.verifiedFacts.map(f => f.key), ['test'])
   assert.deepEqual(brief.memory.globalPreferences.map(p => p.rule), ['Keep answers short'])
@@ -185,7 +185,7 @@ test('team rules with dollar signs are added to AGENTS.md as written', t => {
   const file = join(app, 'AGENTS.md')
   writeFileSync(file, '# Rules\n\n## Arnstack team notes\n\n- Keep PRs small\n')
   const rule = "Write $$HOME in Makefiles and end route patterns with '$'"
-  const env = { HOME: join(root, 'home'), PATH: process.env.PATH, CI: '1' }
+  const env = { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), PATH: process.env.PATH, CI: '1' }
   const queued = execFileSync(process.execPath, [cli, 'memory', 'lesson', 'broken build', rule, '--scope', 'team'], { cwd: app, encoding: 'utf8', env })
   run(app, `memory promote ${JSON.parse(queued).candidate.id} --yes`)
   assert.equal(readFileSync(file, 'utf8'), `# Rules\n\n## Arnstack team notes\n\n- ${rule}\n\n- Keep PRs small\n`)

@@ -34,7 +34,7 @@ test('benchmark script summarizes a real delivered run and fails on missing usag
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const cwd = join(temp, 'p')
   mkdirSync(cwd)
-  const env = { PATH: process.env.PATH, HOME: temp, DISABLE_TELEMETRY: '1', CI: '1' }
+  const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp, DISABLE_TELEMETRY: '1', CI: '1' }
   const call = (args, input) => {
     const r = spawnSync(process.execPath, [cli, ...args], { cwd, env, input, encoding: 'utf8' })
     assert.equal(r.status, 0, args.join(' ') + r.stderr)

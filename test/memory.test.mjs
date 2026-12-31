@@ -609,10 +609,10 @@ test('hook installers merge with existing agent settings, stay idempotent and un
   mkdirSync(app)
   execFileSync('git', ['init', '-q', app])
   const output = execFileSync(process.execPath, [script, 'claude', 'session-start'], {
-    input: JSON.stringify({ session_id: 'r', cwd: app, source: 'startup' }), env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8',
+    input: JSON.stringify({ session_id: 'r', cwd: app, source: 'startup' }), env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH }, encoding: 'utf8',
   })
   assert.match(JSON.parse(output).hookSpecificOutput.additionalContext, /This project: app/)
-  assert.equal(execFileSync(process.execPath, [script, 'nope', 'nope'], { input: '', env: { HOME: home }, encoding: 'utf8' }), '')
+  assert.equal(execFileSync(process.execPath, [script, 'nope', 'nope'], { input: '', env: { HOME: home, USERPROFILE: home }, encoding: 'utf8' }), '')
 
   const status = json(root, ['memory', 'hooks', 'status'])
   assert.ok(Object.values(status.agents).every(a => a.installed))
@@ -679,7 +679,7 @@ test('flow briefs include saved notes and wipe removes memory pools', t => {
   assert.equal(json(app, ['memory', 'status']).projectNotes, 2)
   const brief = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { recall } from ${JSON.stringify(resolve('skills/orchestrator/scripts/project.mjs'))}; console.log(JSON.stringify(recall(${JSON.stringify(app)}, {})))`],
-  { env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8' })
+  { env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH }, encoding: 'utf8' })
   const notes = JSON.parse(brief).notes
   assert.deepEqual(notes.map(n => [n.scope, n.text]), [['project', 'The orders table is partitioned by month'], ['global', 'Answer tersely']])
   assert.equal(json(app, ['memory', 'wipe', '--project']).preview, true)
@@ -836,7 +836,7 @@ test('excluded and learning-off projects disappear from other projects, includin
   hook('claude', 'prompt', { session_id: 'b', cwd: quiet, prompt: 'quiet project roadmap planning notes' })
   execFileSync('ln', ['-s', work, join(root, 'link')])
   json(open, ['memory', 'config', 'excludePaths', join(root, 'link')])
-  execFileSync(process.execPath, [cli, 'init', '--learning', 'off'], { cwd: quiet, env: { HOME: join(root, 'home'), PATH: process.env.PATH } })
+  execFileSync(process.execPath, [cli, 'init', '--learning', 'off'], { cwd: quiet, env: { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), PATH: process.env.PATH } })
   const start = context(hook('claude', 'session-start', { session_id: 'c', cwd: open, source: 'startup' }))
   assert.doesNotMatch(start, /secret-client|confidential|quiet/)
   assert.equal(json(open, ['recall', 'roadmap client launch planning']).results.length, 0)

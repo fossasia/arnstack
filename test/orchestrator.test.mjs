@@ -23,7 +23,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const home = join(root, 'home')
   mkdirSync(home)
-  const env = { HOME: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' }
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, DISABLE_TELEMETRY: '1', CI: '1' }
   const run = (cwd, ...args) => spawnSync(process.execPath, [cli, ...args], {
     cwd, env, encoding: 'utf8', timeout: 30000,
   })
@@ -154,7 +154,7 @@ test('default install stays global, project install stays in the Git root', t =>
   assert.deepEqual(readdirSync(join(repo, '.agents/skills')), ['orchestrator'])
   assert.ok(existsSync(join(repo, '.agents/skills/orchestrator/scripts/accept_eval.py')))
   const helper = join(repo, '.agents/skills/orchestrator/scripts/run.mjs')
-  const env = { HOME: home, PATH: process.env.PATH }
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH }
   execFileSync(process.execPath, [helper, 'run', helper], { cwd: sub, env })
   assert.match(execFileSync(process.execPath, [helper, 'status'], { cwd: sub, env, encoding: 'utf8' }), /main · plan/)
   assert.ok(!existsSync(join(sub, '.agents')))
